@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+*.json.key
+service-account*.json
+.env
+.env.*
+*.pem
+client_secret*.json
+.clasp.json
+.DS_Store

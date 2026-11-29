@@ -1,0 +1,14 @@
+// Memuat apps-script/Code.gs (gaya Apps Script: fungsi global, tanpa export) di dalam vm,
+// dengan "layanan Google" palsu yang disuntikkan lewat parameter.
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+const code = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
+
+export function loadScript(globals = {}) {
+  const ctx = vm.createContext({ console, Math, Date, JSON, Object, Array, Number, String, RegExp, Error, ...globals });
+  const names = ['parseName', 'similarity', 'normTitle', 'fnv1a', 'bucketKey', 'parseDrives', 'startScan_', 'continueScan',
+    'applyOverrides', 'checkSetup', 'enableMonthly', 'stopAll', 'getState_', 'monthlyScan', 'buildEntries_', 'idOf_', 'menuStart', 'onOpen', 'menuPublish'];
+  const exp = vm.runInContext(code + `\n;({${names.join(',')}, BUCKETS, PAGE_SIZE})`, ctx);
+  return { ...exp, ctx };
+}
+export const { parseName, similarity, fnv1a, bucketKey } = loadScript();

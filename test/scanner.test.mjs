@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { loadScript } from './load.mjs';
+import { makeEnv } from './mocks.mjs';
+import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F } from './fixture.mjs';
+// ---------- 1. scan penuh ----------
+{
+  const { env, s, queries } = setup();
+  assert.ok(s.startScan_(false).includes('dimulai'));
+  assert.equal(env.activeTriggers('continueScan'), 1, 'trigger lanjutan dibuat');
+  const runs = runToIdle(s, env);
+  assert.equal(env.activeTriggers('continueScan'), 0, 'trigger lanjutan dihapus saat selesai');
+
+  const status = JSON.parse(env.kv.status);
+  assert.equal(status.movies, 3); // Inception, Parasite, Obscure
+  assert.equal(status.series, 3);
+  assert.equal(status.files, 8);
+
+  const rows = titlesRows(env);
+  const by = Object.fromEntries(rows.map((r) => [r[col.guess], r]));
+  assert.equal(by['Inception'][col.ext], 'movie:27205');
+  assert.equal(by['Breaking Bad'][col.ext], 'tv:1396');
+  assert.equal(by['Sousou no Frieren'][col.src], 'anilist');
+  assert.equal(by['Obscure Indie Film'][col.status], 'unmatched');
+  assert.equal(by['Weird Local Show'][col.status], 'unmatched');
+  assert.ok(!queries.some((q) => q.includes('Frieren')), 'anime tidak dicari ke TMDB lebih dulu');
+  assert.equal(env.sheetApp.sheets.Skipped.data.slice(1).filter((r) => r && r[0]).length, 1);
+
+  // bucket + katalog + pencarian
+  const id = 'gd_tmdbmovie_27205';
+  const bucket = JSON.parse(env.kv[s.bucketKey(id)]);
+  assert.equal(bucket[id].n, 'Inception');
+  assert.equal(bucket[id].f.length, 1);
+  const cat = JSON.parse(env.kv['cat:movie:0']);
+  assert.ok(cat.some((m) => m.id === id && m.type === 'movie' && m.releaseInfo === '2010'));
+  const bb = JSON.parse(env.kv[s.bucketKey('gd_tmdbtv_1396')])['gd_tmdbtv_1396'];
+  assert.deepEqual(bb.f.map((f) => [f[4], f[5]]), [[1, 1], [1, 2]]);
+  const fr = JSON.parse(env.kv[s.bucketKey('gd_anilist_154587')])['gd_anilist_154587'];
+  assert.equal(fr.n, "Frieren: Beyond Journey's End");
+  assert.deepEqual(fr.f.map((f) => f[5]), [5, 6]);
+  assert.ok(env.kv['names:movie'].includes('inception\tgd_tmdbmovie_27205\tInception\t2010'));
+  assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series):\d+|names:(movie|series)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
+  console.log(`scan penuh OK (${runs} eksekusi, ${env.log.kvWrites} tulis KV, ${env.log.tmdb} TMDB, ${env.log.anilist} AniList)`);
+
+  // ---------- 2. scan ulang tanpa perubahan ----------
+  const before = { ...env.log };
+  const kvBefore = { ...env.kv };
+  s.startScan_(false);
+  runToIdle(s, env);
+  assert.equal(env.log.tmdb - before.tmdb, 0, 'tidak ada TMDB ulang');
+  assert.equal(env.log.anilist - before.anilist, 0, 'tidak ada AniList ulang');
+  assert.equal(env.log.kvWrites - before.kvWrites, 1, 'hanya "status" yang ditulis');
+  for (const k of Object.keys(kvBefore)) if (k !== 'status') assert.equal(env.kv[k], kvBefore[k]);
+  console.log('scan ulang tanpa perubahan OK (1 tulis KV)');
+}
+
+// ---------- 3. perubahan: file baru, override ----------
+{
+  const queries = [];
+  const files = fakeDrives();
+  const env = makeEnv({ files, tmdb: mockTmdb(queries), anilist: mockAnilist() });
+  env.setProps({ TMDB_KEY: 'k', DRIVES: 'Film=DF, Serial=DS', CF_ACCOUNT_ID: 'acc', CF_KV_NAMESPACE_ID: 'ns', CF_API_TOKEN: 'tok' });
+  const s = loadScript(env.globals);
+  s.startScan_(false); runToIdle(s, env);
+
+  // override film yang gagal
+  const sh = env.sheetApp.sheets.Titles;
+  const idx = sh.data.findIndex((r, i) => i > 0 && r && r[col.guess] === 'Obscure Indie Film');
+  sh.data[idx][col.override] = 'tmdb:movie:999';
+  const kvBefore = { ...env.kv };
+  s.applyOverrides();
+  runToIdle(s, env);
+  const row = sh.data[idx];
+  assert.equal(row[col.status], 'ok');
+  assert.equal(row[col.ext], 'movie:999');
+  assert.ok(env.kv[s.bucketKey('gd_tmdbmovie_999')].includes('Obscure Indie Film'));
+  const changed = Object.keys(env.kv).filter((k) => env.kv[k] !== kvBefore[k]);
+  assert.ok(changed.length <= 6, 'hanya bagian terkait yang berubah: ' + changed.join(','));
+  assert.equal(JSON.parse(env.kv.status).unmatched, 1);
+
+  // override salah format
+  sh.data[idx][col.override] = 'ngawur';
+  s.applyOverrides(); runToIdle(s, env);
+  assert.equal(sh.data[idx][col.status], 'unmatched');
+
+  // file baru muncul bulan depan (judul baru + episode baru)
+  files.DS.push(F('S01E03.mkv', 'fBB1'));
+  files.DF.push(F('Interstellar (2014).mkv', 'fMov'));
+  const tmdbBefore = env.log.tmdb;
+  s.startScan_(false); runToIdle(s, env);
+  const bb = JSON.parse(env.kv[s.bucketKey('gd_tmdbtv_1396')])['gd_tmdbtv_1396'];
+  assert.equal(bb.f.length, 3);
+  assert.ok(env.kv['names:movie'].includes('interstellar'));
+  assert.ok(env.log.tmdb - tmdbBefore <= 3, 'hanya judul baru yang dicari: ' + (env.log.tmdb - tmdbBefore));
+  console.log('override + file baru OK');
+}
+
+// ---------- 4. kuota tulis KV harian ----------
+{
+  const a = setup(); a.s.startScan_(false); runToIdle(a.s, a.env);
+  const b = setup({ KV_DAILY_LIMIT: '3' });
+  b.s.startScan_(false);
+  for (let i = 0; i < 10; i++) b.s.continueScan();
+  assert.equal(b.s.getState_().stage, 'publish', 'menunggu kuota');
+  assert.ok(b.env.log.kvWrites <= 3, 'tidak melewati kuota: ' + b.env.log.kvWrites);
+  let days = 0;
+  while (b.s.getState_().stage !== 'idle' && days < 20) { b.env.clock.offsetDays++; days++; for (let i = 0; i < 3; i++) b.s.continueScan(); }
+  assert.equal(b.s.getState_().stage, 'idle');
+  for (const k of Object.keys(a.env.kv)) if (k !== 'status') assert.equal(b.env.kv[k], a.env.kv[k], 'isi sama: ' + k);
+  console.log(`kuota KV OK (selesai dalam ${days + 1} hari simulasi)`);
+}
+
+// ---------- 5. kuota UrlFetch harian ----------
+{
+  const c = setup({ FETCH_DAILY_LIMIT: '12' });
+  c.s.startScan_(false);
+  for (let i = 0; i < 10; i++) c.s.continueScan();
+  assert.ok(c.env.log.fetch <= 12, 'UrlFetch dibatasi: ' + c.env.log.fetch);
+  assert.notEqual(c.s.getState_().stage, 'idle');
+  let days = 0;
+  while (c.s.getState_().stage !== 'idle' && days < 20) { c.env.clock.offsetDays++; days++; for (let i = 0; i < 4; i++) c.s.continueScan(); }
+  assert.equal(c.s.getState_().stage, 'idle');
+  console.log(`kuota UrlFetch OK (${days + 1} hari simulasi)`);
+}
+
+// ---------- 6. Cloudflare error ----------
+{
+  const queries = [];
+  const env = makeEnv({ files: fakeDrives(), tmdb: mockTmdb(queries), anilist: mockAnilist(), kvFail: true });
+  env.setProps({ TMDB_KEY: 'k', DRIVES: 'Film=DF, Serial=DS', CF_ACCOUNT_ID: 'acc', CF_KV_NAMESPACE_ID: 'ns', CF_API_TOKEN: 'bad' });
+  const s = loadScript(env.globals);
+  s.startScan_(false);
+  for (let i = 0; i < 8; i++) s.continueScan();
+  const st = s.getState_();
+  assert.notEqual(st.stage, 'idle');
+  assert.ok(st.lastError.includes('Cloudflare KV gagal'), st.lastError);
+  console.log('error Cloudflare ditangani OK');
+}
+
+// ---------- 6b. SKIP_PUBLISH ----------
+{
+  const a = setup({ SKIP_PUBLISH: 'true', CF_ACCOUNT_ID: '', CF_KV_NAMESPACE_ID: '', CF_API_TOKEN: '' });
+  a.s.startScan_(false); runToIdle(a.s, a.env);
+  assert.equal(a.env.log.kvCalls, 0, 'tidak menyentuh Cloudflare');
+  assert.equal(titlesRows(a.env).length, 6);
+  assert.ok(a.env.sheetApp.sheets.Status.data[0][1].includes('SKIP_PUBLISH'));
+  a.s.checkSetup();
+  assert.ok(!a.env.sheetApp.alerts.at(-1).includes('KOSONG'), a.env.sheetApp.alerts.at(-1));
+  // dimatikan lalu dikirim lewat menu
+  a.env.propsStore.SKIP_PUBLISH = '';
+  Object.assign(a.env.propsStore, { CF_ACCOUNT_ID: 'acc', CF_KV_NAMESPACE_ID: 'ns', CF_API_TOKEN: 'tok' });
+  a.s.menuPublish(); runToIdle(a.s, a.env);
+  assert.equal(JSON.parse(a.env.kv.status).movies, 3);
+  console.log('SKIP_PUBLISH OK');
+}
+
+// ---------- 7. DRIVES kosong & menu ----------
+{
+  const env = makeEnv({ files: {} });
+  const s = loadScript(env.globals);
+  assert.ok(s.startScan_(false).includes('DRIVES'));
+  s.enableMonthly();
+  assert.equal(env.activeTriggers('monthlyScan'), 1);
+  s.stopAll();
+  assert.equal(env.activeTriggers('monthlyScan'), 0);
+  console.log('menu & pengaturan kosong OK');
+}
+console.log('SCANNER: semua tes lulus');

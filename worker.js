@@ -1,0 +1,274 @@
+// Addon Stremio pribadi untuk Google Shared Drive — Worker "hanya melayani" (v3, paket Free cukup).
+//
+// Worker ini TIDAK memindai Drive. Pemindaian dilakukan Google Apps Script (apps-script/Code.gs)
+// yang menulis hasilnya ke Cloudflare KV. Worker hanya:
+//   1. membaca KV  → manifest, katalog, pencarian, meta, daftar stream untuk Nuvio/Stremio
+//   2. proxy video → mengalirkan file dari Drive (mendukung seek/Range) memakai OAuth refresh token Anda
+//
+// Pengaturan (Cloudflare → Workers → Settings → Variables and Secrets / Bindings):
+//   Secret : SECRET         string acak panjang; jadi bagian dari URL addon
+//   Secret : CLIENT_ID      OAuth client ID (Google Cloud)
+//   Secret : CLIENT_SECRET  OAuth client secret
+//   Secret : REFRESH_TOKEN  refresh token akun Google Anda (scope drive.readonly)
+//   KV     : INDEX          binding ke KV namespace yang sama dengan yang diisi Apps Script
+//
+// Tata letak KV (ditulis scanner, dibaca di sini):
+//   b:<3 hex>            bucket judul: { "<id>": { t, n, y, p, b, o, f:[[fileId, drive, nama, ukuran, season, episode], ...] } }
+//   cat:movie:<n>        halaman katalog (100 meta per halaman), juga cat:series:<n>
+//   names:movie|series   baris "namaLowercase \t id \t nama \t tahun \t poster" untuk pencarian
+//   status               ringkasan scan terakhir
+
+const BUCKETS = 512;   // HARUS sama dengan Code.gs
+const PAGE_SIZE = 100; // HARUS sama dengan Code.gs
+const SEARCH_LIMIT = 30;
+
+// FNV-1a 32-bit. HARUS identik dengan Code.gs.
+function fnv1a(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+function bucketKey(id) {
+  return 'b:' + (fnv1a(id) % BUCKETS).toString(16).padStart(3, '0');
+}
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': '*',
+  'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+  'access-control-expose-headers': 'Content-Length, Content-Range, Accept-Ranges',
+};
+const json = (obj, status = 200) =>
+  new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...CORS } });
+const text = (s, status = 200) => new Response(s, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...CORS } });
+const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+const MANIFEST = {
+  id: 'local.gdrive.pribadi',
+  version: '3.0.0',
+  name: 'Drive Pribadi',
+  description: 'Film, serial, dan anime dari Google Shared Drive pribadi.',
+  resources: [
+    'catalog',
+    { name: 'meta', types: ['movie', 'series'], idPrefixes: ['gd_'] },
+    { name: 'stream', types: ['movie', 'series'], idPrefixes: ['gd_'] },
+  ],
+  types: ['movie', 'series'],
+  idPrefixes: ['gd_'],
+  catalogs: [
+    { type: 'movie', id: 'gd-movies', name: 'Drive • Film', extra: [{ name: 'search' }, { name: 'skip' }] },
+    { type: 'series', id: 'gd-series', name: 'Drive • Serial & Anime', extra: [{ name: 'search' }, { name: 'skip' }] },
+  ],
+  behaviorHints: { configurable: false },
+};
+
+function parseExtra(seg) {
+  const out = {};
+  if (!seg) return out;
+  for (const part of seg.split('&')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i)] = part.slice(i + 1);
+  }
+  return out;
+}
+function fmtSize(n) {
+  if (!n) return '';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (n >= 10 || i === 0 ? Math.round(n) : n.toFixed(1)) + ' ' + u[i];
+}
+const kvJson = (env, key) => env.INDEX.get(key, { type: 'json', cacheTtl: 300 });
+const kvText = (env, key) => env.INDEX.get(key, { type: 'text', cacheTtl: 300 });
+
+async function getItem(env, id) {
+  const bucket = await kvJson(env, bucketKey(id));
+  return bucket && bucket[id] ? bucket[id] : null;
+}
+
+// ---------------------------------------------------------------------
+// Katalog & pencarian
+// ---------------------------------------------------------------------
+async function catalog(env, type, extra) {
+  if (extra.search) {
+    const q = extra.search.toLowerCase().replace(/[\t\r\n]+/g, ' ').trim();
+    if (!q) return { metas: [] };
+    const names = await kvText(env, 'names:' + type);
+    const metas = [];
+    if (names && names !== '-') {
+      let pos = 0;
+      while (metas.length < SEARCH_LIMIT) {
+        const i = names.indexOf(q, pos);
+        if (i < 0) break;
+        const start = names.lastIndexOf('\n', i) + 1;
+        let end = names.indexOf('\n', i);
+        if (end < 0) end = names.length;
+        const line = names.slice(start, end);
+        const f = line.split('\t');
+        // cocok hanya jika ada di kolom pertama (nama huruf kecil)
+        if (i < start + f[0].length) {
+          const m = { id: f[1], type, name: f[2] };
+          if (f[4]) m.poster = f[4];
+          if (f[3]) m.releaseInfo = f[3];
+          metas.push(m);
+        }
+        pos = end + 1;
+      }
+    }
+    return { metas };
+  }
+  const skip = Math.max(0, parseInt(extra.skip || '0', 10) || 0);
+  const page = Math.floor(skip / PAGE_SIZE);
+  const metas = (await kvJson(env, `cat:${type}:${page}`)) || [];
+  return { metas };
+}
+
+// ---------------------------------------------------------------------
+// Meta & stream
+// ---------------------------------------------------------------------
+// Tanggal buatan hanya untuk urutan musim/episode (data asli tidak dipindai).
+const releasedFor = (season, ep) => new Date(946684800000 + ((season || 0) * 10000 + (ep || 0)) * 60000).toISOString();
+
+async function meta(env, type, id) {
+  const it = await getItem(env, id);
+  if (!it) return { meta: null };
+  const m = { id, type: it.t, name: it.n };
+  if (it.p) m.poster = it.p;
+  if (it.b) m.background = it.b;
+  if (it.o) m.description = it.o;
+  if (it.y) { m.year = it.y; m.releaseInfo = String(it.y); }
+  if (it.t === 'series') {
+    const seen = new Set();
+    m.videos = [];
+    for (const f of it.f) {
+      const [, , , , season, ep] = f;
+      if (ep === null || ep === undefined) continue;
+      const s = season ?? 1;
+      const vid = `${id}:${s}:${ep}`;
+      if (seen.has(vid)) continue;
+      seen.add(vid);
+      m.videos.push({ id: vid, title: `Episode ${ep}`, season: s, episode: ep, released: releasedFor(s, ep) });
+    }
+  }
+  return { meta: m };
+}
+
+async function streams(env, type, rawId, origin) {
+  let id = rawId, season = null, episode = null;
+  if (type === 'series') {
+    const m = rawId.match(/^(.*):(\d+):(\d+)$/);
+    if (!m) return { streams: [] };
+    id = m[1]; season = Number(m[2]); episode = Number(m[3]);
+  }
+  const it = await getItem(env, id);
+  if (!it) return { streams: [] };
+  const files = it.f.filter((f) => (type === 'series' ? (f[4] ?? 1) === season && f[5] === episode : true));
+  return {
+    streams: files.map(([fileId, drive, name, size]) => ({
+      name: 'Drive',
+      title: [drive, fmtSize(size)].filter(Boolean).join(' • ') + '\n' + name,
+      url: `${origin}/${env.SECRET}/file/${fileId}/${encodeURIComponent(name)}`,
+      behaviorHints: { notWebReady: false, filename: name },
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------
+// Proxy video (OAuth refresh token → access token → Drive alt=media)
+// ---------------------------------------------------------------------
+let tokenCache = { token: null, exp: 0 };
+async function accessToken(env, force = false) {
+  if (!force && tokenCache.token && Date.now() < tokenCache.exp - 60000) return tokenCache.token;
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: env.CLIENT_ID, client_secret: env.CLIENT_SECRET, refresh_token: env.REFRESH_TOKEN, grant_type: 'refresh_token',
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) throw new Error('OAuth gagal: ' + (data.error_description || data.error || res.status));
+  tokenCache = { token: data.access_token, exp: Date.now() + (data.expires_in || 3600) * 1000 };
+  return tokenCache.token;
+}
+const MIME = { mkv: 'video/x-matroska', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', avi: 'video/x-msvideo', mov: 'video/quicktime', ts: 'video/mp2t', mpg: 'video/mpeg', mpeg: 'video/mpeg', wmv: 'video/x-ms-wmv' };
+
+async function proxyFile(request, env, fileId, fileName) {
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`;
+  const call = async (force) => {
+    const headers = { authorization: 'Bearer ' + (await accessToken(env, force)) };
+    const range = request.headers.get('range');
+    if (range) headers.range = range;
+    return fetch(url, { method: request.method === 'HEAD' ? 'HEAD' : 'GET', headers });
+  };
+  let up;
+  try {
+    up = await call(false);
+    if (up.status === 401) up = await call(true);
+  } catch (e) {
+    return text(String(e.message || e), 502);
+  }
+  if (!up.ok && up.status !== 206) {
+    const body = await up.text().catch(() => '');
+    return text(`Drive menolak (HTTP ${up.status}). ${body.slice(0, 300)}`, up.status === 404 ? 404 : 502);
+  }
+  const h = new Headers(CORS);
+  for (const k of ['content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) {
+    const v = up.headers.get(k);
+    if (v) h.set(k, v);
+  }
+  if (!h.has('accept-ranges')) h.set('accept-ranges', 'bytes');
+  const ext = (fileName.match(/\.([a-z0-9]+)$/i) || [])[1];
+  h.set('content-type', MIME[(ext || '').toLowerCase()] || up.headers.get('content-type') || 'application/octet-stream');
+  h.set('cache-control', 'no-store');
+  return new Response(request.method === 'HEAD' ? null : up.body, { status: up.status, headers: h });
+}
+
+// ---------------------------------------------------------------------
+// Router
+// ---------------------------------------------------------------------
+export default {
+  async fetch(request, env) {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    const url = new URL(request.url);
+    const parts = url.pathname.split('/').filter(Boolean).map(safeDecode);
+    if (!env.SECRET || parts[0] !== env.SECRET) {
+      return text('Addon pribadi. Buka URL lengkap yang berisi kode rahasia Anda.', parts.length ? 404 : 200);
+    }
+    const [, kind, a, b, c] = parts;
+    const origin = url.origin;
+
+    try {
+      if (kind === 'manifest.json') return json(MANIFEST);
+
+      if (kind === 'status') {
+        const s = await env.INDEX.get('status', 'json');
+        return json(s || { info: 'Belum ada hasil scan. Jalankan scan dari Google Sheet.' });
+      }
+
+      if (kind === 'file' && a) {
+        return await proxyFile(request, env, a, b || '');
+      }
+
+      const strip = (s) => (s || '').replace(/\.json$/i, '');
+      if (kind === 'catalog' && a && b) {
+        const type = a;
+        if (type !== 'movie' && type !== 'series') return json({ metas: [] });
+        const extra = parseExtra(strip(c));
+        return json(await catalog(env, type, extra));
+      }
+      if (kind === 'meta' && a && b) {
+        return json(await meta(env, a, strip(b)));
+      }
+      if (kind === 'stream' && a && b) {
+        return json(await streams(env, a, strip(b), origin));
+      }
+      return text('Tidak ditemukan', 404);
+    } catch (e) {
+      return json({ error: String(e && e.message || e) }, 500);
+    }
+  },
+};

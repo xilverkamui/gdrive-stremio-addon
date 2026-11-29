@@ -1,0 +1,143 @@
+# Drive Pribadi → Nuvio (addon Stremio, biaya $0)
+
+Memutar film, serial, dan anime dari beberapa Google Shared Drive di Nuvio (Android TV dan HP), tanpa PC yang menyala.
+
+```
+Google Sheet + Apps Script  ──(scan, 1–2 hari pertama, lalu tiap bulan)──►  Cloudflare KV
+        (akun Google Anda)                                                      │ dibaca
+Nuvio ◄── manifest / katalog / stream ──  Cloudflare Worker (Free)  ◄───────────┘
+Nuvio ◄── video (seek didukung) ────────  Worker ──(OAuth refresh token)──► Google Drive
+```
+
+**Biaya: $0.** Plan Cloudflare Free dan kuota Apps Script akun pribadi cukup, asal hasil scan dikirim bertahap (sudah diatur otomatis).
+
+## Di mana hasil scan disimpan, dalam bentuk apa?
+
+| Tempat | Isi | Untuk apa |
+|---|---|---|
+| Google Sheet `Titles` | 1 baris per judul: tebakan judul, hasil TMDB/AniList, status, kolom `override` | Dibaca dan dikoreksi manusia |
+| Google Sheet `Files` | 1 baris per file video (ID file, drive, nama, ukuran, season, episode) | Sumber data publish |
+| Google Sheet `Skipped` | file yang judulnya tidak bisa ditebak | Untuk dicek |
+| Cloudflare KV | JSON hasil akhir: 512 "bucket" judul, halaman katalog (100 judul), daftar nama untuk pencarian | Dibaca Worker setiap Nuvio meminta data |
+
+Sheet adalah "database" Anda, KV adalah salinan siap saji untuk Worker. Kalau KV terhapus, jalankan scan lagi.
+
+## Ringkasan langkah (±45 menit sekali setup)
+
+1. Google Cloud: buat OAuth client, ambil **refresh token** (untuk Worker memutar video).
+2. Cloudflare: buat KV, buat Worker, isi secret, buat API token.
+3. Google Sheet + Apps Script: tempel kode, isi pengaturan, jalankan scan.
+4. Tambahkan addon di Nuvio.
+
+---
+
+## 1. Google Cloud: OAuth client + refresh token
+
+1. Buka https://console.cloud.google.com → buat project baru (mis. `drive-addon`).
+2. **APIs & Services → Library** → aktifkan **Google Drive API**.
+3. **APIs & Services → OAuth consent screen** (Google Auth Platform):
+   - User type **External**, isi nama aplikasi dan email Anda.
+   - Tambahkan diri Anda sebagai Test user.
+   - **PENTING:** ubah *Publishing status* menjadi **In production**. Kalau tetap *Testing*, refresh token mati setiap **7 hari** dan video berhenti diputar. Layar peringatan "app belum diverifikasi" boleh diabaikan karena aplikasi ini hanya untuk Anda sendiri.
+4. **Credentials → Create credentials → OAuth client ID** → tipe **Web application** → pada *Authorized redirect URIs* isi persis `https://developers.google.com/oauthplayground` → Create. Catat **Client ID** dan **Client secret**.
+5. Buka https://developers.google.com/oauthplayground
+   - Klik ikon gerigi (kanan atas) → centang **Use your own OAuth credentials** → isi Client ID dan secret.
+   - Di kolom scope (kiri) ketik `https://www.googleapis.com/auth/drive.readonly` → **Authorize APIs** → pilih akun Google yang punya akses ke Shared Drive → *Advanced → Go to … (unsafe)* → Allow.
+   - **Exchange authorization code for tokens** → salin **Refresh token**.
+   - Lakukan langkah 5 **setelah** langkah 3 (status In production). Token yang dibuat saat masih *Testing* tetap kedaluwarsa 7 hari.
+
+Simpan tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`.
+
+## 2. Cloudflare
+
+1. https://dash.cloudflare.com → **Storage & Databases → KV → Create** namespace bernama `gd-index`. Catat **Namespace ID**.
+2. **Workers & Pages → Create → Worker** (nama bebas, mis. `gd-addon`) → Deploy → **Edit code** → hapus isi, tempel seluruh `worker.js` → Deploy.
+3. Worker → **Settings → Bindings → Add → KV namespace**: variable name **`INDEX`**, pilih `gd-index`.
+4. Worker → **Settings → Variables and Secrets → Add** (tipe *Secret*):
+   - `SECRET` : string acak panjang (mis. 32 huruf/angka). Ini jadi bagian URL addon, jangan dibagikan.
+   - `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN` : dari langkah 1.
+5. Buka `https://<nama-worker>.<akun>.workers.dev/<SECRET>/manifest.json`. Harus muncul JSON manifest.
+6. **My Profile → API Tokens → Create Token → Custom token**: permission *Account → Workers KV Storage → Edit* → salin token (`CF_API_TOKEN`). **Account ID** ada di sidebar kanan halaman Workers (`CF_ACCOUNT_ID`).
+
+## 3. Google Sheet + Apps Script (scanner)
+
+1. Buat Google Sheet baru (akun Google yang sama dengan yang mengakses Shared Drive). Beri nama bebas.
+2. **Extensions → Apps Script**. Hapus isi `Code.gs`, tempel isi `apps-script/Code.gs`.
+3. **Project Settings** → centang *Show "appsscript.json" manifest file* → buka file itu di editor → ganti isinya dengan `apps-script/appsscript.json`. (Ini mengaktifkan layanan Drive API v3 dan zona waktu UTC.)
+4. **Project Settings → Script Properties → Add**:
+
+| Nama | Isi |
+|---|---|
+| `TMDB_KEY` | API key dari https://www.themoviedb.org/settings/api (gratis) |
+| `DRIVES` | `Film=0ABcdef..., Serial=0AXyz...`. Format `label=ID`. **ID Shared Drive wajib benar** (ada di URL saat membuka drive: `drive.google.com/drive/folders/<ID>`). Label hanya nama tampilan |
+| `SKIP_PUBLISH` | (opsional) isi `true` untuk berhenti di Google Sheet saja, tanpa Cloudflare. Pakai menu "Kirim ke Cloudflare sekarang" setelah dikosongkan |
+| `CF_ACCOUNT_ID` | dari langkah 2.6 |
+| `CF_KV_NAMESPACE_ID` | dari langkah 2.1 |
+| `CF_API_TOKEN` | dari langkah 2.6 |
+| `ANIME_PATTERN` | (opsional) default `anime\|donghua\|ova`. Nama drive/folder yang cocok dianggap anime → dicari ke AniList lebih dulu |
+| `TMDB_LANG` | (opsional) default `en-US`, mis. `id-ID` |
+
+5. Kembali ke Sheet, muat ulang halaman. Muncul menu **Drive Addon**.
+6. **Drive Addon → 1. Cek pengaturan** (pertama kali Google meminta izin, klik *Advanced → Go to … → Allow*). Semua baris harus `OK`.
+7. **Drive Addon → 2. Mulai scan penuh**, lalu **Aktifkan scan bulanan otomatis**.
+
+Setelah itu Anda boleh menutup semuanya. Scan berjalan sendiri di server Google lewat trigger tiap 10 menit.
+
+### Berapa lama?
+
+Perkiraan untuk koleksi besar (puluhan ribu file), berdasarkan kuota Google dan Cloudflare yang berlaku saat ini:
+
+| Tahap | Pembatas | Perkiraan |
+|---|---|---|
+| Membaca drive | 1000 item per panggilan | menit |
+| Pencocokan TMDB | 20 paralel per detik | jam |
+| Pencocokan AniList (anime) | ±25 permintaan/menit (jeda 2,4 detik) | bisa makan waktu jam sampai ±1 hari kalau anime ribuan judul |
+| Kirim ke Cloudflare KV | Free: 1000 tulis/hari, scanner memakai maks. 900 | ±1 hari (512 bucket + halaman katalog; bisa 2 hari jika judul sangat banyak) |
+| Scan bulanan berikutnya | hanya judul/episode baru | umumnya beberapa menit |
+
+Pantau lewat **Drive Addon → Lihat status** atau sheet `Status`. Jika kuota harian habis, scanner menunggu dan lanjut sendiri esok harinya. Anda tidak perlu melakukan apa pun.
+
+Urutan kirim: bucket judul dulu, lalu katalog dan pencarian. Katalog baru muncul di Nuvio setelah bagian itu terkirim.
+
+## 4. Tambahkan di Nuvio
+
+Nuvio → **Settings → Addons → Add Addon** → tempel:
+
+```
+https://<nama-worker>.<akun>.workers.dev/<SECRET>/manifest.json
+```
+
+Akun Nuvio menyinkronkan addon antara HP dan Android TV. Katalog **Drive • Film** dan **Drive • Serial & Anime** muncul di Home dan hasil pencarian.
+
+## Mengoreksi judul yang salah / anime tak ditemukan
+
+Buka sheet `Titles`, filter kolom `status` = `unmatched` (atau lihat `name` yang keliru). Isi kolom **override**:
+
+| Ingin memakai | Tulis | Cara mendapat ID |
+|---|---|---|
+| Serial TMDB | `tmdb:tv:1396` | URL `themoviedb.org/tv/1396-breaking-bad` |
+| Film TMDB | `tmdb:movie:27205` | URL `themoviedb.org/movie/27205-inception` |
+| Anime AniList | `anilist:154587` | URL `anilist.co/anime/154587/...` |
+| Tetap lokal (nama dari file, tanpa poster) | `none` | |
+
+Lalu **Drive Addon → Terapkan override & publish**. Hanya baris itu yang diproses, hasil dikirim dalam beberapa menit. Override tersimpan dan tidak hilang saat scan ulang.
+
+Judul yang tidak cocok ke mana pun tetap muncul dan bisa diputar dengan nama dari file, hanya tanpa poster.
+
+## Catatan penting
+
+- **Tanpa IMDb ID.** Karena anime sering tidak ada di IMDb, addon memakai ID sendiri (`gd_tmdbtv_…`, `gd_anilist_…`, `gd_local_…`). Akibatnya addon subtitle yang mencari lewat IMDb tidak akan menemukan item ini. Subtitle tertanam di file (mkv) tetap jalan.
+- **Anime per musim.** AniList menganggap tiap musim sebagai entri terpisah. Semua musim satu judul digabung ke satu entri (biasanya musim 1). Untuk memisahkan, beri nama folder/judul berbeda atau pakai override per judul.
+- **Kuota unduhan Google.** Drive membatasi unduhan per file per hari. File besar yang diputar berulang bisa kena `downloadQuotaExceeded`. Worker meneruskan pesan error itu. Shared Drive yang melarang viewer mengunduh juga bisa memblokir pemutaran.
+- **Refresh token** bisa tidak berlaku jika Anda mengganti password Google, mencabut akses di akun Google, atau token tidak dipakai ±6 bulan. Ulangi langkah 1.5, lalu ganti secret `REFRESH_TOKEN`.
+- **URL addon rahasia.** Siapa pun yang punya URL (termasuk `SECRET`) bisa memutar file Anda. Jangan dibagikan. Mengganti `SECRET` memutus akses lama.
+- **Kuota bisa berubah.** Batas Apps Script dan Cloudflare yang dipakai di sini diverifikasi saat ini dan bisa berubah. Cek `Status` di sheet jika scan terasa macet.
+- **Syarat layanan Cloudflare** soal mengalirkan video lewat Worker tidak saya verifikasi sampai tuntas. Ini pemakaian pribadi berskala kecil. Periksa sendiri jika trafik besar.
+
+## Pengembangan / tes
+
+```
+npm test
+```
+
+Tes menjalankan `Code.gs` dengan layanan Google tiruan (Sheets, Drive, UrlFetch, Properties, Trigger) dan internet tiruan (TMDB, AniList, Cloudflare), lalu memasukkan hasilnya ke `worker.js`. Ini membuktikan logika dan alur data, **bukan** perilaku asli Google, TMDB, AniList, Cloudflare, atau Nuvio. Uji pertama sebenarnya adalah langkah "Cek pengaturan" dan scan pertama Anda.

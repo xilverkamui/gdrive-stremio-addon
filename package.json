@@ -1,0 +1,6 @@
+{
+  "name": "gd-stremio",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node test/parse.test.mjs && node test/scanner.test.mjs && node test/worker.test.mjs" }
+}

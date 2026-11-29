@@ -1,0 +1,125 @@
+// Integrasi: hasil scanner (Apps Script, dengan mock) → KV palsu → Worker yang sama persis dengan yang dideploy.
+import assert from 'node:assert/strict';
+import worker from '../worker.js';
+import { setup, runToIdle } from './fixture.mjs';
+
+const { env: sc, s } = setup();
+s.startScan_(false); runToIdle(s, sc);
+
+const kvStore = sc.kv;
+const INDEX = {
+  async get(key, opts) {
+    const type = typeof opts === 'string' ? opts : opts?.type;
+    const v = kvStore[key];
+    if (v === undefined) return null;
+    return type === 'json' ? JSON.parse(v) : v;
+  },
+};
+const env = { SECRET: 'rahasia123', CLIENT_ID: 'cid', CLIENT_SECRET: 'csec', REFRESH_TOKEN: 'rt', INDEX };
+const B = 'https://addon.example.workers.dev/rahasia123';
+const get = async (path, init) => worker.fetch(new Request(B + path, init), env);
+const j = async (path) => (await get(path)).json();
+
+// ---- akses ----
+assert.equal((await worker.fetch(new Request('https://x.dev/salah/manifest.json'), env)).status, 404);
+assert.equal((await worker.fetch(new Request('https://x.dev/'), env)).status, 200);
+const man = await j('/manifest.json');
+assert.equal(man.catalogs.length, 2);
+assert.deepEqual(man.idPrefixes, ['gd_']);
+assert.ok(man.resources.some((r) => r.name === 'stream' && r.idPrefixes[0] === 'gd_'));
+const opt = await get('/manifest.json', { method: 'OPTIONS' });
+assert.equal(opt.status, 204);
+
+// ---- katalog ----
+const movies = (await j('/catalog/movie/gd-movies.json')).metas;
+assert.equal(movies.length, 3);
+assert.ok(movies.find((m) => m.name === 'Inception' && m.releaseInfo === '2010' && m.poster));
+assert.equal((await j('/catalog/movie/gd-movies/skip=100.json')).metas.length, 0);
+const series = (await j('/catalog/series/gd-series.json')).metas;
+assert.equal(series.length, 3);
+assert.ok(series.find((m) => m.id === 'gd_anilist_154587'));
+assert.equal((await j('/catalog/movie/gd-movies/search=incep.json')).metas[0].id, 'gd_tmdbmovie_27205');
+assert.equal((await j('/catalog/series/gd-series/search=frieren.json')).metas[0].id, 'gd_anilist_154587');
+assert.equal((await j('/catalog/series/gd-series/search=Breaking%20Bad.json')).metas[0].name, 'Breaking Bad');
+assert.equal((await j('/catalog/series/gd-series/search=zzzz.json')).metas.length, 0);
+assert.equal((await j('/catalog/series/gd-series/search=bad&skip=0.json')).metas.length, 1);
+assert.equal((await j('/catalog/tv/gd-series.json')).metas.length, 0);
+
+// ---- meta ----
+const mm = (await j('/meta/series/gd_tmdbtv_1396.json')).meta;
+assert.equal(mm.name, 'Breaking Bad');
+assert.deepEqual(mm.videos.map((v) => [v.id, v.season, v.episode]), [['gd_tmdbtv_1396:1:1', 1, 1], ['gd_tmdbtv_1396:1:2', 1, 2]]);
+assert.ok(mm.videos[0].released < mm.videos[1].released);
+const mi = (await j('/meta/movie/gd_tmdbmovie_27205.json')).meta;
+assert.equal(mi.description, 'Dream heist.');
+assert.equal(mi.videos, undefined);
+assert.equal((await j('/meta/movie/gd_tidak_ada.json')).meta, null);
+const an = (await j('/meta/series/gd_anilist_154587.json')).meta;
+assert.deepEqual(an.videos.map((v) => v.episode), [5, 6]);
+
+// ---- stream ----
+const sm = (await j('/stream/movie/gd_tmdbmovie_27205.json')).streams;
+assert.equal(sm.length, 1);
+assert.ok(sm[0].url.startsWith(B + '/file/'));
+assert.ok(sm[0].url.endsWith(encodeURIComponent('Inception (2010) 1080p.mkv')));
+assert.ok(sm[0].title.startsWith('Film'));
+const ss = (await j('/stream/series/gd_tmdbtv_1396%3A1%3A2.json')).streams;
+assert.equal(ss.length, 1);
+assert.deepEqual((await j('/stream/series/gd_tmdbtv_1396%3A1%3A9.json')).streams, []);
+assert.deepEqual((await j('/stream/series/gd_tmdbtv_1396.json')).streams, []);
+const fr = (await j('/stream/series/gd_anilist_154587:1:6.json')).streams;
+assert.equal(fr.length, 1);
+
+// ---- proxy video ----
+let oauthCalls = 0, driveCalls = [], driveMode = 'ok';
+globalThis.fetch = async (url, init = {}) => {
+  url = String(url);
+  if (url.startsWith('https://oauth2.googleapis.com/token')) {
+    oauthCalls++;
+    const p = new URLSearchParams(init.body);
+    assert.equal(p.get('refresh_token'), 'rt'); assert.equal(p.get('grant_type'), 'refresh_token');
+    return new Response(JSON.stringify({ access_token: 'tok' + oauthCalls, expires_in: 3600 }), { status: 200 });
+  }
+  if (url.startsWith('https://www.googleapis.com/drive/v3/files/')) {
+    driveCalls.push({ url, auth: init.headers.authorization, range: init.headers.range, method: init.method });
+    if (driveMode === 'expired' && init.headers.authorization === 'Bearer tok1') return new Response('', { status: 401 });
+    if (driveMode === 'missing') return new Response('not found', { status: 404 });
+    if (driveMode === 'quota') return new Response('{"error":"downloadQuotaExceeded"}', { status: 403 });
+    const body = new Uint8Array(100).fill(7);
+    if (init.headers.range) return new Response(body.slice(10, 20), { status: 206, headers: { 'content-range': 'bytes 10-19/100', 'content-length': '10', 'content-type': 'application/octet-stream' } });
+    return new Response(body, { status: 200, headers: { 'content-length': '100', 'content-type': 'application/octet-stream' } });
+  }
+  throw new Error('fetch tak dikenal ' + url);
+};
+const fileUrl = sm[0].url.slice(B.length);
+let r = await get(fileUrl);
+assert.equal(r.status, 200);
+assert.equal(r.headers.get('content-type'), 'video/x-matroska');
+assert.equal(r.headers.get('accept-ranges'), 'bytes');
+assert.equal((await r.arrayBuffer()).byteLength, 100);
+r = await get(fileUrl, { headers: { range: 'bytes=10-19' } });
+assert.equal(r.status, 206);
+assert.equal(r.headers.get('content-range'), 'bytes 10-19/100');
+assert.equal((await r.arrayBuffer()).byteLength, 10);
+assert.equal(driveCalls[1].range, 'bytes=10-19');
+assert.ok(driveCalls[0].url.includes('alt=media') && driveCalls[0].url.includes('supportsAllDrives=true'));
+assert.equal(oauthCalls, 1, 'token di-cache antar permintaan');
+r = await get(fileUrl, { method: 'HEAD' });
+assert.equal(r.status, 200); assert.equal(driveCalls.at(-1).method, 'HEAD');
+
+driveMode = 'expired';
+await get('/file/abc/x.mp4'); // token tok1 ditolak → refresh → tok2
+assert.equal(oauthCalls, 2);
+r = await get('/file/abc/x.mp4'); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'video/mp4');
+driveMode = 'missing'; assert.equal((await get('/file/zzz/x.mkv')).status, 404);
+driveMode = 'quota'; r = await get('/file/zzz/x.mkv'); assert.equal(r.status, 502); assert.ok((await r.text()).includes('downloadQuotaExceeded'));
+
+// ---- status & KV kosong ----
+assert.equal((await j('/status')).movies, 3);
+const empty = { SECRET: 's', INDEX: { get: async () => null } };
+const e1 = await worker.fetch(new Request('https://x.dev/s/catalog/movie/gd-movies.json'), empty);
+assert.deepEqual(await e1.json(), { metas: [] });
+const e2 = await worker.fetch(new Request('https://x.dev/s/catalog/movie/gd-movies/search=a.json'), empty);
+assert.deepEqual(await e2.json(), { metas: [] });
+assert.deepEqual(await (await worker.fetch(new Request('https://x.dev/s/status'), empty)).json().then((x) => Object.keys(x)), ['info']);
+console.log('WORKER (integrasi scanner → worker): semua tes lulus');
