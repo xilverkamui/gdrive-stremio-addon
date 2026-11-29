@@ -27,10 +27,61 @@ var RAW_COLS = ['id', 'name', 'mime', 'size', 'modified', 'parent', 'drive'];
 var T = {}; TITLE_COLS.forEach(function (c, i) { T[c] = i; });
 
 function props_() { return PropertiesService.getScriptProperties(); }
-function cfg(k, d) { var v = props_().getProperty(k); return (v === null || v === undefined || v === '') ? d : v; }
+function prop_(k) { var v = props_().getProperty(k); return (v === null || v === undefined) ? '' : v; }
+
+// ---- Pengaturan: sheet "Config" lebih dulu, lalu Script Properties (kompatibilitas), lalu nilai bawaan ----
+var CONFIG_ROWS = [
+  ['TMDB_KEY', 'WAJIB. API key TMDB (themoviedb.org/settings/api). RAHASIA, jangan bagikan sheet ini.'],
+  ['DRIVES', 'WAJIB. Format label=ID, pisahkan dengan koma. Contoh: Film=0ABcdef, Serial=0AXyz. ID ada di URL Shared Drive.'],
+  ['CF_ACCOUNT_ID', 'Cloudflare Account ID. Tidak perlu jika SKIP_PUBLISH=true.'],
+  ['CF_KV_NAMESPACE_ID', 'ID KV namespace di Cloudflare. Tidak perlu jika SKIP_PUBLISH=true.'],
+  ['CF_API_TOKEN', 'Token Cloudflare (Workers KV Storage: Edit). RAHASIA. Tidak perlu jika SKIP_PUBLISH=true.'],
+  ['SKIP_PUBLISH', 'Isi true untuk berhenti di sheet saja, tanpa kirim ke Cloudflare. Kosong = kirim.'],
+  ['ANIME_PATTERN', 'Opsional. Nama drive/folder yang cocok dianggap anime. Bawaan: anime|donghua|ova'],
+  ['TMDB_LANG', 'Opsional. Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID)'],
+  ['FETCH_DAILY_LIMIT', 'Opsional. Batas UrlFetch per hari. Bawaan: 18000'],
+  ['KV_DAILY_LIMIT', 'Opsional. Batas tulis KV per hari. Bawaan: 900'],
+  ['RUNTIME_DAILY_MS', 'Opsional. Batas waktu trigger per hari (ms). Bawaan: 4800000 (80 menit)'],
+  ['ANILIST_SLEEP_MS', 'Opsional. Jeda antar permintaan AniList (ms). Bawaan: 2400']
+];
+var CFG_CACHE = null;
+function cfgReset_() { CFG_CACHE = null; }
+function configMap_() {
+  if (CFG_CACHE) return CFG_CACHE;
+  var m = {};
+  try {
+    var sh = ss_().getSheetByName('Config');
+    if (sh) readAll_(sh, 2).forEach(function (r) {
+      var k = String(r[0]).trim(), v = r[1];
+      if (k && v !== '' && v !== null && v !== undefined) m[k] = String(v).trim();
+    });
+  } catch (e) { /* sheet belum ada: pakai Script Properties */ }
+  CFG_CACHE = m;
+  return m;
+}
+function cfg(k, d) {
+  var m = configMap_();
+  if (m[k]) return m[k];
+  var v = prop_(k);
+  return v === '' ? d : v;
+}
+// Membuat sheet Config bila belum ada dan menambahkan baris yang kurang. Tidak pernah menimpa nilai.
+function ensureConfig_() {
+  var sh = sheet_('Config', ['key', 'value', 'keterangan']);
+  var have = {};
+  readAll_(sh, 2).forEach(function (r) { have[String(r[0]).trim()] = true; });
+  var add = CONFIG_ROWS.filter(function (r) { return !have[r[0]]; }).map(function (r) { return [r[0], '', r[1]]; });
+  if (add.length) {
+    var start = Math.max(sh.getLastRow(), 1) + 1;
+    ensureRows_(sh, start + add.length);
+    sh.getRange(start, 1, add.length, 3).setValues(add);
+  }
+  cfgReset_();
+  return sh;
+}
 function today_() { return Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd'); }
 function counter_(name) {
-  var raw = cfg(name, ''); var p = raw.split(':');
+  var raw = prop_(name); var p = raw.split(':');
   return p[0] === today_() ? Number(p[1]) || 0 : 0;
 }
 function bump_(name, n) {
@@ -46,7 +97,7 @@ function fetchRoom_() { return fetchLimit_() - counter_('FETCH_DAY'); }
 function kvRoom_() { return kvLimit_() - counter_('KVW_DAY'); }
 
 function getState_() {
-  var s = cfg('STATE', '');
+  var s = prop_('STATE');
   if (!s) return { stage: 'idle' };
   try { return JSON.parse(s); } catch (e) { return { stage: 'idle' }; }
 }
@@ -246,6 +297,7 @@ function similarity(a, b) {
 // 2. Menu & jadwal
 // ---------------------------------------------------------------------
 function onOpen() {
+  try { ensureConfig_(); } catch (e) { console.log('config: ' + e); }
   SpreadsheetApp.getUi().createMenu('Drive Addon')
     .addItem('1. Cek pengaturan', 'checkSetup')
     .addItem('2. Mulai scan penuh', 'menuStart')
@@ -282,12 +334,14 @@ function stopAll() {
 }
 function monthlyScan() { startScan_(false); }
 function menuStart() {
+  cfgReset_();
   var st = getState_();
   if (st.stage && st.stage !== 'idle') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Lihat "Lihat status".'); return; }
   var msg = startScan_(true);
   alert_(msg);
 }
 function menuPublish() {
+  cfgReset_();
   var st = getState_();
   if (st.stage && st.stage !== 'idle') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Tunggu selesai dulu.'); return; }
   if (!readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length).length) { alert_('Sheet Titles masih kosong. Jalankan scan dulu.'); return; }
@@ -300,6 +354,7 @@ function menuPublish() {
 function menuContinue() { continueScan(); showStatus(); }
 
 function startScan_(manual) {
+  ensureConfig_();
   var st = getState_();
   if (st.stage && st.stage !== 'idle') return 'Scan sebelumnya masih berjalan.';
   var drives = parseDrives(cfg('DRIVES', ''));
@@ -325,6 +380,7 @@ function parseDrives(text) {
 // 3. Mesin status (dipanggil trigger tiap 10 menit)
 // ---------------------------------------------------------------------
 function continueScan() {
+  cfgReset_();
   var t0 = Date.now();
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) return;
@@ -732,6 +788,7 @@ function stageLookup_(st, ctx) {
 
 // Menu: terapkan override yang baru diketik
 function applyOverrides() {
+  cfgReset_();
   var st = getState_();
   if (st.stage && st.stage !== 'idle' && st.stage !== 'publish') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Coba lagi nanti.'); return; }
   var sh = sheet_('Titles', TITLE_COLS);
@@ -916,6 +973,7 @@ function writeStatus_(msg) {
   } catch (e) { console.log('status: ' + e); }
 }
 function showStatus() {
+  cfgReset_();
   var st = getState_();
   writeStatus_(st.stage === 'idle' ? 'Tidak ada scan berjalan.' : 'Scan berjalan.');
   var sh = sheet_('Status', null);
@@ -924,7 +982,8 @@ function showStatus() {
 }
 
 function checkSetup() {
-  var out = [];
+  ensureConfig_();
+  var out = ['INFO   Pengaturan dibaca dari sheet Config (cadangan: Script Properties)'];
   var needed = ['TMDB_KEY', 'DRIVES'].concat(skipPublish_() ? [] : ['CF_ACCOUNT_ID', 'CF_KV_NAMESPACE_ID', 'CF_API_TOKEN']);
   needed.forEach(function (k) { out.push((cfg(k, '') ? 'OK     ' : 'KOSONG ') + k); });
   if (skipPublish_()) out.push('INFO   SKIP_PUBLISH aktif: Cloudflare tidak dipakai/diperiksa');

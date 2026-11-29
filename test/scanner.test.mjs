@@ -153,6 +153,38 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('SKIP_PUBLISH OK');
 }
 
+// ---------- 6c. pengaturan dari sheet Config ----------
+{
+  const queries = [];
+  const env = makeEnv({ files: fakeDrives(), tmdb: mockTmdb(queries), anilist: mockAnilist() });
+  const s = loadScript(env.globals); // TANPA Script Properties sama sekali
+  s.onOpen();
+  const cfgSheet = env.sheetApp.sheets.Config;
+  assert.ok(cfgSheet, 'sheet Config dibuat saat dibuka');
+  const keys = cfgSheet.data.slice(1).map((r) => r[0]);
+  for (const k of ['TMDB_KEY', 'DRIVES', 'CF_API_TOKEN', 'SKIP_PUBLISH', 'ANIME_PATTERN']) assert.ok(keys.includes(k), 'baris ' + k);
+  const setCfg = (k, v) => { cfgSheet.data[keys.indexOf(k) + 1][1] = v; };
+  setCfg('TMDB_KEY', 'k'); setCfg('DRIVES', 'Film=DF, Serial=DS');
+  setCfg('CF_ACCOUNT_ID', 'acc'); setCfg('CF_KV_NAMESPACE_ID', 'ns'); setCfg('CF_API_TOKEN', 'tok');
+  setCfg('FETCH_DAILY_LIMIT', 5000); // angka dari sel harus tetap bekerja
+  s.startScan_(false); runToIdle(s, env);
+  assert.equal(JSON.parse(env.kv.status).movies, 3);
+  // ensureConfig_ tidak menimpa nilai & tidak menggandakan baris
+  s.ensureConfig_(); s.ensureConfig_();
+  assert.equal(cfgSheet.data.slice(1).filter((r) => r && r[0]).length, keys.length);
+  assert.equal(cfgSheet.data[keys.indexOf('TMDB_KEY') + 1][1], 'k');
+  // prioritas: Config > Script Properties > bawaan
+  env.propsStore.TMDB_LANG = 'id-ID';
+  assert.equal(s.cfg('TMDB_LANG', 'en-US'), 'id-ID', 'cadangan dari Script Properties');
+  setCfg('TMDB_LANG', 'fr-FR'); s.ensureConfig_(); // reset cache
+  assert.equal(s.cfg('TMDB_LANG', 'en-US'), 'fr-FR', 'Config menang');
+  setCfg('TMDB_LANG', ''); env.propsStore.TMDB_LANG = ''; s.ensureConfig_();
+  assert.equal(s.cfg('TMDB_LANG', 'en-US'), 'en-US', 'bawaan');
+  // penghitung kuota tidak ikut menulis ke Config
+  assert.ok(!cfgSheet.data.some((r) => r && /FETCH_DAY|STATE|RUN_DAY/.test(r[0])));
+  console.log('Config sheet OK');
+}
+
 // ---------- 7. DRIVES kosong & menu ----------
 {
   const env = makeEnv({ files: {} });

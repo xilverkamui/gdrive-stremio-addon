@@ -18,6 +18,7 @@ Nuvio ◄── video (seek didukung) ────────  Worker ──(OA
 | Google Sheet `Titles` | 1 baris per judul: tebakan judul, hasil TMDB/AniList, status, kolom `override` | Dibaca dan dikoreksi manusia |
 | Google Sheet `Files` | 1 baris per file video (ID file, drive, nama, ukuran, season, episode) | Sumber data publish |
 | Google Sheet `Skipped` | file yang judulnya tidak bisa ditebak | Untuk dicek |
+| Google Sheet `Config` | pengaturan scanner (TMDB key, ID drive, dst.) | Diisi manusia |
 | Cloudflare KV | JSON hasil akhir: 512 "bucket" judul, halaman katalog (100 judul), daftar nama untuk pencarian | Dibaca Worker setiap Nuvio meminta data |
 
 Sheet adalah "database" Anda, KV adalah salinan siap saji untuk Worker. Kalau KV terhapus, jalankan scan lagi.
@@ -61,23 +62,30 @@ Simpan tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`.
 
 ## 3. Google Sheet + Apps Script (scanner)
 
-1. Buat Google Sheet baru (akun Google yang sama dengan yang mengakses Shared Drive). Beri nama bebas.
-2. **Extensions → Apps Script**. Hapus isi `Code.gs`, tempel isi `apps-script/Code.gs`.
+1. Siapkan Google Sheet (akun Google yang sama dengan yang mengakses Shared Drive). Dua cara:
+   - **Pakai template (disarankan):** unggah `template/gdrive-stremio-template.xlsx` ke Google Drive, buka, lalu *File → Save as Google Sheets*. Isinya sheet `Titles`, `Files`, `Skipped`, dan `Config` yang sudah berlabel.
+   - **Atau Sheet kosong:** buat Google Sheet baru. Sheet `Config` dibuat otomatis saat langkah 4.
+2. **Extensions → Apps Script**. Hapus isi `Code.gs`, tempel isi `apps-script/Code.gs`. (Template tidak membawa kode, jadi langkah ini tetap perlu.)
 3. **Project Settings** → centang *Show "appsscript.json" manifest file* → buka file itu di editor → ganti isinya dengan `apps-script/appsscript.json`. (Ini mengaktifkan layanan Drive API v3 dan zona waktu UTC.)
-4. **Project Settings → Script Properties → Add**:
+4. Kembali ke Sheet, muat ulang halaman. Muncul menu **Drive Addon** dan sheet **Config** (jika belum ada).
+5. Isi kolom **value** (kuning) di sheet `Config`:
 
-| Nama | Isi |
+| key | Isi |
 |---|---|
-| `TMDB_KEY` | API key dari https://www.themoviedb.org/settings/api (gratis) |
-| `DRIVES` | `Film=0ABcdef..., Serial=0AXyz...`. Format `label=ID`. **ID Shared Drive wajib benar** (ada di URL saat membuka drive: `drive.google.com/drive/folders/<ID>`). Label hanya nama tampilan |
+| `TMDB_KEY` | **Wajib.** API key dari https://www.themoviedb.org/settings/api (gratis) |
+| `DRIVES` | **Wajib.** `Film=0ABcdef..., Serial=0AXyz...`. Format `label=ID`. **ID Shared Drive wajib benar** (ada di URL saat membuka drive: `drive.google.com/drive/folders/<ID>`). Label hanya nama tampilan |
 | `SKIP_PUBLISH` | (opsional) isi `true` untuk berhenti di Google Sheet saja, tanpa Cloudflare. Pakai menu "Kirim ke Cloudflare sekarang" setelah dikosongkan |
-| `CF_ACCOUNT_ID` | dari langkah 2.6 |
-| `CF_KV_NAMESPACE_ID` | dari langkah 2.1 |
-| `CF_API_TOKEN` | dari langkah 2.6 |
+| `CF_ACCOUNT_ID` | dari langkah 2.6 (tidak perlu jika `SKIP_PUBLISH=true`) |
+| `CF_KV_NAMESPACE_ID` | dari langkah 2.1 (idem) |
+| `CF_API_TOKEN` | dari langkah 2.6 (idem) |
 | `ANIME_PATTERN` | (opsional) default `anime\|donghua\|ova`. Nama drive/folder yang cocok dianggap anime → dicari ke AniList lebih dulu |
 | `TMDB_LANG` | (opsional) default `en-US`, mis. `id-ID` |
+| `FETCH_DAILY_LIMIT`, `KV_DAILY_LIMIT`, `RUNTIME_DAILY_MS`, `ANILIST_SLEEP_MS` | (opsional) batas harian dan jeda. Biarkan kosong untuk nilai bawaan |
 
-5. Kembali ke Sheet, muat ulang halaman. Muncul menu **Drive Addon**.
+   Kolom `value` yang kosong berarti: pakai Script Properties dengan nama yang sama (jika Anda dulu mengisinya di sana), lalu nilai bawaan. Status scan dan penghitung kuota harian tetap disimpan di Script Properties dan bukan bagian dari `Config`.
+
+   **Peringatan:** `TMDB_KEY` dan `CF_API_TOKEN` tersimpan di sheet ini. Jangan bagikan atau publikasikan Google Sheet-nya. Token Cloudflare hanya bisa menulis KV, tidak bisa membaca Drive Anda. `REFRESH_TOKEN` yang membuka file Drive tidak pernah masuk sheet, hanya ada di Cloudflare.
+
 6. **Drive Addon → 1. Cek pengaturan** (pertama kali Google meminta izin, klik *Advanced → Go to … → Allow*). Semua baris harus `OK`.
 7. **Drive Addon → 2. Mulai scan penuh**, lalu **Aktifkan scan bulanan otomatis**.
 
@@ -141,3 +149,5 @@ npm test
 ```
 
 Tes menjalankan `Code.gs` dengan layanan Google tiruan (Sheets, Drive, UrlFetch, Properties, Trigger) dan internet tiruan (TMDB, AniList, Cloudflare), lalu memasukkan hasilnya ke `worker.js`. Ini membuktikan logika dan alur data, **bukan** perilaku asli Google, TMDB, AniList, Cloudflare, atau Nuvio. Uji pertama sebenarnya adalah langkah "Cek pengaturan" dan scan pertama Anda.
+
+Template xlsx dibuat ulang dari definisi di `Code.gs` dengan `python3 tools/make_template.py` (butuh `openpyxl`), supaya header sheet selalu sama dengan yang dipakai scanner.
