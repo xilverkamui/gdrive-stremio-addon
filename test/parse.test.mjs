@@ -27,6 +27,7 @@ const cases = [
   ['S02E03.mkv', ['Anime Series [DigitalDrive]', 'Mairimashita! Iruma-kun (2019) [DigitalDrive]', 'Season 2', '720p'], { type: 'series', title: 'Mairimashita! Iruma-kun', year: 2019, season: 2, episode: 3 }],
   ['Episode 05.mkv', ['Anime Series', 'Mairimashita! Iruma-kun (2019)', 'Season 2', '1080p BluRay'], { type: 'series', title: 'Mairimashita! Iruma-kun', season: 2, episode: 5 }],
   ['[DigitalDrive] - 03 [720p].mkv', ['Anime Series [DigitalDrive]', 'Mairimashita! Iruma-kun (2019) [DigitalDrive]', 'Season 2', '720p'], { type: 'series', title: 'Mairimashita! Iruma-kun', season: 2, episode: 3 }],
+  ['E16 - The Name of This Feeling.mkv', ['Anime Series [DigitalDrive]', 'Mairimashita! Iruma-kun (2019) [DigitalDrive]', 'Season 2', '720p'], { type: 'series', title: 'Mairimashita! Iruma-kun', year: 2019, season: 2, episode: 16 }],
   ['movie.mkv', ['Film', 'Parasite (2019)', '2160p'], { type: 'movie', title: 'Parasite', year: 2019 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
