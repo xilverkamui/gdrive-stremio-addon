@@ -217,6 +217,28 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('notifikasi email OK');
 }
 
+// ---------- 6e. proses ulang dari Raw ----------
+{
+  const a = setup();
+  a.s.menuRegroup();
+  assert.ok(a.env.sheetApp.alerts.at(-1).includes('kosong'), 'tanpa Raw → pesan');
+  a.s.startScan_(false); runToIdle(a.s, a.env);
+  const kvBefore = { ...a.env.kv };
+  const before = { ...a.env.log };
+  // proses ulang dari Raw: hasil harus identik dan tanpa panggilan ke drive/TMDB/AniList
+  const rows = titlesRows(a.env);
+  a.s.menuRegroup(); runToIdle(a.s, a.env);
+  assert.equal(a.env.log.driveList - before.driveList, 0, 'drive tidak dibaca ulang');
+  assert.equal(a.env.log.tmdb - before.tmdb, 0, 'tidak ada TMDB ulang');
+  assert.equal(a.env.log.anilist - before.anilist, 0, 'tidak ada AniList ulang');
+  assert.equal(titlesRows(a.env).length, rows.length);
+  for (const k of Object.keys(kvBefore)) if (k !== 'status') assert.equal(a.env.kv[k], kvBefore[k]);
+  // ditolak saat scan berjalan
+  a.s.startScan_(false); a.s.menuRegroup();
+  assert.ok(a.env.sheetApp.alerts.at(-1).includes('berjalan'));
+  console.log('proses ulang dari Raw OK');
+}
+
 // ---------- 7. DRIVES kosong & menu ----------
 {
   const env = makeEnv({ files: {} });

@@ -47,7 +47,7 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
   const sheetApp = makeSheetApp();
   const propsStore = {};
   const triggers = [];
-  const log = { fetch: 0, kvWrites: 0, kvCalls: 0, anilist: 0, tmdb: 0 };
+  const log = { driveList: 0, fetch: 0, kvWrites: 0, kvCalls: 0, anilist: 0, tmdb: 0 };
   const kv = {};
   const clock = { offsetDays: 0 };
   const mails = [];
@@ -91,6 +91,7 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
   const Drive = {
     Files: {
       list(args) {
+        log.driveList++;
         const list = files[args.driveId] || [];
         const start = Number(args.pageToken || 0);
         const size = Math.min(args.pageSize || 1000, 3); // halaman kecil agar pagination teruji

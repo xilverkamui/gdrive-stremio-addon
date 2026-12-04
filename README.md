@@ -108,6 +108,10 @@ Pantau lewat **Drive Addon → Lihat status** atau sheet `Status`. Jika kuota ha
 
 Urutan kirim: bucket judul dulu, lalu katalog dan pencarian. Katalog baru muncul di Nuvio setelah bagian itu terkirim.
 
+### Setelah aturan parser diperbarui
+
+Sheet `Skipped` dibangun ulang pada setiap pengelompokan, jadi tidak ada status yang tersangkut. Setelah memperbarui `Code.gs`, tunggu scan yang berjalan selesai, lalu pilih **Drive Addon → Proses ulang dari data Raw (tanpa baca drive)**. Menu ini memakai hasil baca drive terakhir (sheet `Raw`), tidak membaca drive lagi, dan tidak memakai kuota UrlFetch untuk judul yang sudah cocok. Judul baru dari file yang tadinya dilewati langsung dicari. Gunakan **Mulai scan penuh** hanya jika isi drive berubah.
+
 ## 4. Tambahkan di Nuvio
 
 Nuvio → **Settings → Addons → Add Addon** → tempel:

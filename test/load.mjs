@@ -7,7 +7,7 @@ const code = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'u
 export function loadScript(globals = {}) {
   const ctx = vm.createContext({ console, Math, Date, JSON, Object, Array, Number, String, RegExp, Error, ...globals });
   const names = ['parseName', 'similarity', 'normTitle', 'fnv1a', 'bucketKey', 'parseDrives', 'startScan_', 'continueScan',
-    'applyOverrides', 'checkSetup', 'enableMonthly', 'stopAll', 'getState_', 'monthlyScan', 'buildEntries_', 'idOf_', 'menuStart', 'onOpen', 'menuPublish', 'ensureConfig_', 'cfg'];
+    'applyOverrides', 'checkSetup', 'enableMonthly', 'stopAll', 'getState_', 'monthlyScan', 'buildEntries_', 'idOf_', 'menuStart', 'onOpen', 'menuPublish', 'menuRegroup', 'ensureConfig_', 'cfg'];
   const exp = vm.runInContext(code + `\n;({${names.join(',')}, BUCKETS, PAGE_SIZE})`, ctx);
   return { ...exp, ctx };
 }
