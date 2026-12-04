@@ -23,6 +23,12 @@ const cases = [
   ['Re Zero S2 - 07.mkv', ['Anime'], { type: 'series', title: 'Re Zero', season: 2, episode: 7 }],
   ['One Piece - 1000.mkv', ['Anime', 'One Piece'], { type: 'series', title: 'One Piece', season: 1, episode: 1000 }],
   ['[Group] Mushishi E03.mkv', [], { type: 'series', title: 'Mushishi', season: 1, episode: 3 }],
+  // folder kualitas/tag di dalam path tidak boleh dipakai sebagai judul
+  ['S02E03.mkv', ['Anime Series [DigitalDrive]', 'Mairimashita! Iruma-kun (2019) [DigitalDrive]', 'Season 2', '720p'], { type: 'series', title: 'Mairimashita! Iruma-kun', year: 2019, season: 2, episode: 3 }],
+  ['Episode 05.mkv', ['Anime Series', 'Mairimashita! Iruma-kun (2019)', 'Season 2', '1080p BluRay'], { type: 'series', title: 'Mairimashita! Iruma-kun', season: 2, episode: 5 }],
+  ['[DigitalDrive] - 03 [720p].mkv', ['Anime Series [DigitalDrive]', 'Mairimashita! Iruma-kun (2019) [DigitalDrive]', 'Season 2', '720p'], { type: 'series', title: 'Mairimashita! Iruma-kun', season: 2, episode: 3 }],
+  ['E16 - The Name of This Feeling.mkv', ['Anime Series [DigitalDrive]', 'Mairimashita! Iruma-kun (2019) [DigitalDrive]', 'Season 2', '720p'], { type: 'series', title: 'Mairimashita! Iruma-kun', year: 2019, season: 2, episode: 16 }],
+  ['movie.mkv', ['Film', 'Parasite (2019)', '2160p'], { type: 'movie', title: 'Parasite', year: 2019 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
   ['Spider-Man - 2 (2004).mkv', ['Movies'], { type: 'movie' }],

@@ -204,7 +204,11 @@ function seasonFromPath(pathParts) {
 }
 function nearestTitleFolder(pathParts) {
   for (var i = pathParts.length - 1; i >= 0; i--) {
-    if (!GENERIC_FOLDER.test(pathParts[i].trim())) return pathParts[i];
+    var f = pathParts[i].trim();
+    if (GENERIC_FOLDER.test(f)) continue;
+    // lewati folder yang hanya berisi kualitas/tag, mis. "720p", "1080p BluRay", "[DigitalDrive]"
+    if (!tidy(cutAtJunk(f.replace(/\(((?:19|20)\d{2})\)/, ' ')))) continue;
+    return pathParts[i];
   }
   return null;
 }
