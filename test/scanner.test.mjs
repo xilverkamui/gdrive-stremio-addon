@@ -185,6 +185,38 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('Config sheet OK');
 }
 
+// ---------- 6d. notifikasi email ----------
+{
+  // selesai (mode kirim ke Cloudflare)
+  const a = setup({ NOTIFY_EMAIL: 'saya@example.com' });
+  a.s.startScan_(false); runToIdle(a.s, a.env);
+  assert.equal(a.env.mails.length, 1);
+  assert.equal(a.env.mails[0].to, 'saya@example.com');
+  assert.ok(a.env.mails[0].subject.includes('Scan selesai'));
+  assert.ok(a.env.mails[0].body.includes('3 film, 3 serial'));
+  // selesai (SKIP_PUBLISH)
+  const b = setup({ NOTIFY_EMAIL: 'saya@example.com', SKIP_PUBLISH: 'true' });
+  b.s.startScan_(false); runToIdle(b.s, b.env);
+  assert.equal(b.env.mails.length, 1);
+  assert.ok(b.env.mails[0].body.includes('SKIP_PUBLISH'));
+  // tanpa NOTIFY_EMAIL: tidak ada email
+  const c = setup(); c.s.startScan_(false); runToIdle(c.s, c.env);
+  assert.equal(c.env.mails.length, 0);
+  // email gagal terkirim tidak merusak scan
+  const d = setup({ NOTIFY_EMAIL: 'saya@example.com' }); d.env.mailState.fail = true;
+  d.s.startScan_(false); runToIdle(d.s, d.env);
+  assert.equal(JSON.parse(d.env.kv.status).movies, 3);
+  // berhenti karena error beruntun → satu email
+  const e = makeEnv({ files: fakeDrives(), tmdb: mockTmdb([]), anilist: mockAnilist(), kvFail: true });
+  e.setProps({ TMDB_KEY: 'k', DRIVES: 'Film=DF, Serial=DS', CF_ACCOUNT_ID: 'a', CF_KV_NAMESPACE_ID: 'n', CF_API_TOKEN: 'x', NOTIFY_EMAIL: 'saya@example.com' });
+  const se = loadScript(e.globals); se.startScan_(false);
+  for (let i = 0; i < 40; i++) se.continueScan();
+  assert.equal(se.getState_().stage, 'idle');
+  assert.equal(e.mails.length, 1);
+  assert.ok(e.mails[0].subject.includes('error'));
+  console.log('notifikasi email OK');
+}
+
 // ---------- 7. DRIVES kosong & menu ----------
 {
   const env = makeEnv({ files: {} });

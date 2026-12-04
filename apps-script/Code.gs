@@ -36,6 +36,7 @@ var CONFIG_ROWS = [
   ['CF_ACCOUNT_ID', 'Cloudflare Account ID. Tidak perlu jika SKIP_PUBLISH=true.'],
   ['CF_KV_NAMESPACE_ID', 'ID KV namespace di Cloudflare. Tidak perlu jika SKIP_PUBLISH=true.'],
   ['CF_API_TOKEN', 'Token Cloudflare (Workers KV Storage: Edit). RAHASIA. Tidak perlu jika SKIP_PUBLISH=true.'],
+  ['NOTIFY_EMAIL', 'Opsional. Alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email.'],
   ['SKIP_PUBLISH', 'Isi true untuk berhenti di sheet saja, tanpa kirim ke Cloudflare. Kosong = kirim.'],
   ['ANIME_PATTERN', 'Opsional. Nama drive/folder yang cocok dianggap anime. Bawaan: anime|donghua|ova'],
   ['TMDB_LANG', 'Opsional. Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID)'],
@@ -407,11 +408,18 @@ function continueScan() {
     var s = getState_(); s.errors = (s.errors || 0) + 1; s.lastError = String(e && e.message || e).slice(0, 300);
     setState_(s);
     writeStatus_('Error: ' + s.lastError);
-    if (s.errors > 30) { s.stage = 'idle'; setState_(s); removeTriggers_(CONT_HANDLER); writeStatus_('Dihentikan: terlalu banyak error. ' + s.lastError); }
+    if (s.errors > 30) { s.stage = 'idle'; setState_(s); removeTriggers_(CONT_HANDLER); writeStatus_('Dihentikan: terlalu banyak error. ' + s.lastError); notify_('Scan dihentikan karena error', 'Scan berhenti setelah terlalu banyak error beruntun.\nError terakhir: ' + s.lastError + '\nPeriksa sheet Status, perbaiki penyebabnya, lalu jalankan Mulai scan penuh lagi.'); }
   } finally {
     bump_('RUN_DAY', Math.max(1000, Date.now() - t0));
     lock.releaseLock();
   }
+}
+// Kirim email bila NOTIFY_EMAIL diisi. Kegagalan kirim tidak boleh menghentikan scan.
+function notify_(subject, body) {
+  var to = cfg('NOTIFY_EMAIL', '');
+  if (!to) return;
+  try { MailApp.sendEmail(to, '[Drive Addon] ' + subject, body + '\n\nSpreadsheet: ' + ss_().getUrl()); }
+  catch (e) { console.log('email gagal: ' + e); }
 }
 function timeLeft_(ctx) { return ctx.deadline - Date.now(); }
 
@@ -782,6 +790,10 @@ function stageLookup_(st, ctx) {
   var skip = skipPublish_();
   if (left === 0) { st.stage = skip ? 'idle' : 'publish'; st.waitPublish = false; if (skip) st.finishedAt = new Date().toISOString(); }
   setState_(st);
+  if (left === 0 && skip) {
+    var unm = rows.filter(function (r) { return r[T.status] === 'unmatched'; }).length;
+    notify_('Scan selesai', 'Scan selesai (SKIP_PUBLISH aktif).\nJudul: ' + rows.length + '\nBelum cocok: ' + unm + '\nHasil ada di sheet Titles dan Files, belum dikirim ke Cloudflare.');
+  }
   writeStatus_(left === 0 ? (skip ? 'SELESAI (SKIP_PUBLISH aktif): hasil ada di sheet Titles dan Files, belum dikirim ke Cloudflare.' : 'Pencocokan selesai. Mengirim ke Cloudflare…') : 'Pencocokan berjalan: sisa ' + left + ' judul' + (stopReason ? ' (jeda: ' + stopReason + ')' : '') + '.');
   if (anilistBlocked) Utilities.sleep(Math.min(60000, Math.max(0, timeLeft_(ctx) - 5000)));
 }
@@ -946,6 +958,7 @@ function stagePublish_(st, ctx) {
   if (kvRoom_() >= 1) { kvBulk_([{ key: 'status', value: JSON.stringify(status) }]); }
   st.stage = 'idle'; st.finishedAt = status.updated; st.pendingKv = 0;
   setState_(st);
+  notify_('Scan selesai', 'Scan selesai dan terkirim ke Cloudflare.\nJudul: ' + status.titles + ' (' + status.movies + ' film, ' + status.series + ' serial)\nBelum cocok: ' + status.unmatched + '\nKunci terkirim sesi terakhir: ' + pushed);
   writeStatus_('SELESAI. ' + status.titles + ' judul (' + status.movies + ' film, ' + status.series + ' serial), ' + status.unmatched + ' belum cocok. Terkirim ' + pushed + ' kunci ke Cloudflare.');
 }
 
@@ -986,6 +999,7 @@ function checkSetup() {
   var out = ['INFO   Pengaturan dibaca dari sheet Config (cadangan: Script Properties)'];
   var needed = ['TMDB_KEY', 'DRIVES'].concat(skipPublish_() ? [] : ['CF_ACCOUNT_ID', 'CF_KV_NAMESPACE_ID', 'CF_API_TOKEN']);
   needed.forEach(function (k) { out.push((cfg(k, '') ? 'OK     ' : 'KOSONG ') + k); });
+  if (cfg('NOTIFY_EMAIL', '')) out.push('INFO   email notifikasi ke ' + cfg('NOTIFY_EMAIL', ''));
   if (skipPublish_()) out.push('INFO   SKIP_PUBLISH aktif: Cloudflare tidak dipakai/diperiksa');
   parseDrives(cfg('DRIVES', '')).forEach(function (d) {
     try {

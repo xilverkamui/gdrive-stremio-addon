@@ -74,6 +74,7 @@ Simpan tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`.
 |---|---|
 | `TMDB_KEY` | **Wajib.** API key dari https://www.themoviedb.org/settings/api (gratis) |
 | `DRIVES` | **Wajib.** `Film=0ABcdef..., Serial=0AXyz...`. Format `label=ID`. **ID Shared Drive wajib benar** (ada di URL saat membuka drive: `drive.google.com/drive/folders/<ID>`). Label hanya nama tampilan |
+| `NOTIFY_EMAIL` | (opsional) alamat email. Scanner mengirim satu email saat scan selesai atau berhenti karena error beruntun. Kosong = tanpa email. Membutuhkan izin kirim email saat otorisasi |
 | `SKIP_PUBLISH` | (opsional) isi `true` untuk berhenti di Google Sheet saja, tanpa Cloudflare. Pakai menu "Kirim ke Cloudflare sekarang" setelah dikosongkan |
 | `CF_ACCOUNT_ID` | dari langkah 2.6 (tidak perlu jika `SKIP_PUBLISH=true`) |
 | `CF_KV_NAMESPACE_ID` | dari langkah 2.1 (idem) |

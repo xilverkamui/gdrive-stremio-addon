@@ -29,6 +29,7 @@ export function makeSheetApp() {
     return sh;
   }
   const ss = {
+    getUrl: () => 'https://docs.google.com/spreadsheets/d/TEST',
     getSheetByName: (n) => sheets[n] || null,
     insertSheet: (n) => (sheets[n] = mkSheet(n)),
   };
@@ -49,6 +50,9 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
   const log = { fetch: 0, kvWrites: 0, kvCalls: 0, anilist: 0, tmdb: 0 };
   const kv = {};
   const clock = { offsetDays: 0 };
+  const mails = [];
+  const mailState = { fail: false };
+  const MailApp = { sendEmail: (to, subject, body) => { if (mailState.fail) throw new Error('mail down'); mails.push({ to, subject, body }); } };
 
   const PropertiesService = {
     getScriptProperties: () => ({
@@ -113,8 +117,8 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
     Charset: { UTF_8: 'UTF_8' },
   };
   return {
-    globals: { ...sheetApp, PropertiesService, UrlFetchApp, Drive, ScriptApp, LockService, Utilities },
-    sheetApp, propsStore, triggers, log, kv, clock, resp,
+    globals: { ...sheetApp, MailApp, PropertiesService, UrlFetchApp, Drive, ScriptApp, LockService, Utilities },
+    sheetApp, propsStore, triggers, log, kv, clock, resp, mails, mailState,
     setProps(o) { Object.assign(propsStore, o); },
     activeTriggers: (fn) => triggers.filter((t) => !t.deleted && t.fn === fn).length,
   };
