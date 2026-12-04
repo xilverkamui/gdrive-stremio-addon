@@ -306,6 +306,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Drive Addon')
     .addItem('1. Cek pengaturan', 'checkSetup')
     .addItem('2. Mulai scan penuh', 'menuStart')
+    .addItem('Proses ulang dari data Raw (tanpa baca drive)', 'menuRegroup')
     .addItem('Lanjutkan sekarang (manual)', 'menuContinue')
     .addItem('Terapkan override & publish', 'applyOverrides')
     .addItem('Kirim ke Cloudflare sekarang', 'menuPublish')
@@ -354,6 +355,21 @@ function menuPublish() {
   st.stage = 'publish'; st.errors = 0; setState_(st);
   ensureContinuation_();
   alert_('Pengiriman ke Cloudflare dimulai, berjalan otomatis di latar belakang.');
+  continueScan();
+}
+// Mengelompokkan ulang dari sheet Raw (hasil baca drive terakhir) tanpa membaca drive lagi.
+// Berguna setelah aturan parser diperbarui: file yang dulu masuk Skipped diproses ulang,
+// judul yang sudah dicocokkan tidak dicari lagi, hanya judul baru yang dicari.
+function menuRegroup() {
+  cfgReset_();
+  var st = getState_();
+  if (st.stage && st.stage !== 'idle') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Tunggu sampai selesai.'); return; }
+  var n = readAll_(sheet_('Raw', RAW_COLS, true), RAW_COLS.length).length;
+  if (!n) { alert_('Data Raw kosong. Jalankan "2. Mulai scan penuh" dulu.'); return; }
+  setState_({ stage: 'group', rawRows: n, startedAt: new Date().toISOString(), errors: 0 });
+  ensureContinuation_();
+  writeStatus_('Memproses ulang dari data Raw (' + n + ' item).');
+  alert_('Memproses ulang ' + n + ' item dari data Raw. Berjalan otomatis di latar belakang.');
   continueScan();
 }
 function menuContinue() { continueScan(); showStatus(); }
