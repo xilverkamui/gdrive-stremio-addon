@@ -22,7 +22,7 @@ var CONT_HANDLER = 'continueScan';
 var MONTHLY_HANDLER = 'monthlyScan';
 var VIDEO_EXT = /\.(mkv|mp4|m4v|avi|mov|wmv|ts|webm|mpg|mpeg)$/i;
 var TITLE_COLS = ['key', 'kind', 'guess_title', 'guess_year', 'src', 'ext_id', 'name', 'year', 'poster', 'backdrop', 'overview', 'status', 'override', 'applied_override', 'checked_at', 'files', 'added'];
-var FILE_COLS = ['fileId', 'drive', 'name', 'size', 'modified', 'key', 'season', 'episode', 'episode_end'];
+var FILE_COLS = ['fileId', 'drive', 'name', 'size', 'modified', 'key', 'season', 'episode', 'episode_end', 'drive_name', 'path'];
 var RAW_COLS = ['id', 'name', 'mime', 'size', 'modified', 'parent', 'drive'];
 var T = {}; TITLE_COLS.forEach(function (c, i) { T[c] = i; });
 
@@ -488,7 +488,7 @@ var LEADING_NUM = /^(\d{1,4})[\s._-]+(?=\D)(.+)$/;
 // "1A Everyday…", "1B Everyday…": kode trek/varian di depan judul yang sama
 var TRACK_CODE = /^(\d{1,3})([A-Z])\s+(.+)$/;
 // kode di depan: angka [+ ordinal] [+ huruf] [+ angka kedua [+ huruf]] lalu judul
-var ORD_SINGLE = /^(.+?)\s+(\d{1,3})(?:st|nd|rd|th)\s+(?:(single)\s+)?(?:(\d{1,2})([a-e])?\s+)?(\S.*)$/i;
+var ORD_SINGLE = /^(.+?)[\s\-–.]+(\d{1,3})(?:st|nd|rd|th)[\s\-–.]+(?:(single)[\s\-–.]+)?(?:\(?(\d{1,2})([a-e])?\)?[\s\-–.]+)?([^\s\-–.].*)$/i; // juga "AKB48 - 25th - 1. Judul", "25th (1) Judul"
 var CODE_LEAD = /^(\d{1,3})(st|nd|rd|th)?([a-e])?(?:[\s._-]+(\d{1,2})([a-e])?)?[\s._-]+(?=[^\d\s])(.+)$/i;
 function commonPrefix_(arr) {
   var p = arr[0] || '';
@@ -886,6 +886,23 @@ function startScan_(manual) {
   return 'Scan dimulai. Proses berjalan otomatis di latar belakang (bisa 1–2 hari untuk koleksi besar). Pantau lewat menu "Lihat status".';
 }
 
+// Nama Shared Drive untuk kolom drive_name di sheet Files, dikunci dengan isi kolom drive di Raw (label atau ID).
+// Jika DRIVES memakai label ("Film=0AB…"), label itu dipakai. Jika hanya ID, nama asli diambil sekali dari Drive API
+// (Drive.Drives.get) lalu disimpan di Script Properties supaya tidak dipanggil ulang.
+function driveNames_() {
+  var out = {}, cache = {};
+  try { cache = JSON.parse(prop_('DRIVE_NAMES') || '{}') || {}; } catch (e) { cache = {}; }
+  var changed = false;
+  parseDrives(cfg('DRIVES', '')).forEach(function (d) {
+    if (d.name !== d.id) { out[d.name] = d.name; return; }
+    if (!cache[d.id]) {
+      try { cache[d.id] = Drive.Drives.get(d.id, { fields: 'name' }).name || ''; changed = true; } catch (e) { /* tanpa izin: biarkan kosong */ }
+    }
+    out[d.id] = cache[d.id] || '';
+  });
+  if (changed) props_().setProperty('DRIVE_NAMES', JSON.stringify(cache));
+  return out;
+}
 function parseDrives(text) {
   return String(text || '').split(/[,\n]/).map(function (s) { return s.trim(); }).filter(Boolean).map(function (s) {
     var i = s.indexOf('=');
@@ -1003,6 +1020,7 @@ function stageGroup_(st, ctx) {
   var skipped = [];
   var fileRows = [];
   var items = [];
+  var driveName = driveNames_();
   raw.forEach(function (r) {
     if (r[2] === 'folder') return;
     var parts = [], p = r[5], guard = 0;
@@ -1022,7 +1040,7 @@ function stageGroup_(st, ctx) {
     if (hint) g.anime = true;
     g.files++;
     if (String(r[4]) > g.added) g.added = String(r[4]);
-    fileRows.push([r[0], r[6], r[1], r[3], r[4], key, info.season === undefined ? '' : (info.season === null ? '' : info.season), info.episode === undefined ? '' : (info.episode === null ? '' : info.episode), info.episodeEnd ? info.episodeEnd : '']);
+    fileRows.push([r[0], r[6], r[1], r[3], r[4], key, info.season === undefined ? '' : (info.season === null ? '' : info.season), info.episode === undefined ? '' : (info.episode === null ? '' : info.episode), info.episodeEnd ? info.episodeEnd : '', driveName[r[6]] || '', parts.join(' / ')]);
   });
 
   var oldRows = readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length);

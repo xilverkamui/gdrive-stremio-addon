@@ -106,6 +106,7 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
   };
 
   const Drive = {
+    Drives: { get: (id) => { log.drivesGet = (log.drivesGet || 0) + 1; return { name: 'Nama ' + id }; } },
     Files: {
       list(args) {
         log.driveList++;

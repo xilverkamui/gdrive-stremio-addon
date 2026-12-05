@@ -39,6 +39,18 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.deepEqual(fr.f.map((f) => f[5]), [5, 6]);
   assert.ok(env.kv['names:movie'].includes('inception\tgd_tmdbmovie_27205\tInception\t2010'));
   assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series|anime|animemovie):\d+|names:(movie|series|anime|animemovie)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
+  // sheet Files: nama shared drive dan path folder
+  const fdata = env.sheetApp.sheets.Files.data;
+  assert.deepEqual(fdata[0].slice(9, 11), ['drive_name', 'path']);
+  const fb = fdata.slice(1).filter((r) => r && r[0]);
+  assert.ok(fb.every((r) => r[9] === 'Film' || r[9] === 'Serial'), 'drive_name dari DRIVES');
+  assert.ok(fb.some((r) => String(r[10]).length > 0), 'path terisi');
+  // DRIVES tanpa label → nama asli diambil sekali dari Drive API lalu disimpan
+  env.propsStore.DRIVES = 'Film=DF, 0AXYZ'; s.ensureConfig_();
+  assert.deepEqual(JSON.parse(JSON.stringify(s.driveNames_())), { Film: 'Film', '0AXYZ': 'Nama 0AXYZ' });
+  s.driveNames_();
+  assert.equal(env.log.drivesGet, 1, 'nama drive di-cache');
+  env.propsStore.DRIVES = 'Film=DF, Serial=DS'; s.ensureConfig_();
   console.log(`scan penuh OK (${runs} eksekusi, ${env.log.kvWrites} tulis KV, ${env.log.tmdb} TMDB, ${env.log.anilist} AniList)`);
 
   // ---------- 2. scan ulang tanpa perubahan ----------
