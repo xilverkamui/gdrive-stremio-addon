@@ -87,6 +87,27 @@ const cases = [
   ['NoSubs Doraemon Movie (2017).mkv', [], { type: 'movie', title: 'Doraemon Movie', year: 2017 }],
   ['A3SubStream_Noblesse_The_Beginning_of_Destruction_480p_Kusonime.mkv', [], { type: 'movie', title: 'Noblesse The Beginning of Destruction' }],
   ['Oploverz Psycho-Pass Movie HD Kusonime.mkv', [], { type: 'movie', title: 'Psycho-Pass Movie HD' }],
+  // analisa sheet Titles (putaran 2)
+  ['Curious George - Season 06 - Episode 03B - Something.mp4', [], { type: 'series', title: 'Curious George', season: 6, episode: 3 }],
+  ['Detective Conan - 748-749.mkv', [], { type: 'series', title: 'Detective Conan', episode: 748 }],
+  ['Frieren - 05.mkv', [], { type: 'series', title: 'Frieren', episode: 5 }],
+  ['Spider-Man - 3.mkv', ['Movies'], { type: 'movie' }],
+  ['AnglBeats--OVA01.mkv', [], { type: 'series', title: 'AnglBeats', season: 0, episode: 1 }],
+  ['Another--NCED.mkv', [], { type: 'series', title: 'Another', season: 0, episode: 201 }],
+  ['BakaTestS1--OVA2.mkv', [], { type: 'series', title: 'BakaTest', season: 0, episode: 2 }],
+  ['Baka to Test Spesial.mkv', [], { type: 'series', title: 'Baka to Test', season: 0, episode: 1 }],
+  ['Ajin OVA - 01.mkv', ['Anime'], { type: 'series', title: 'Ajin', season: 0, episode: 1 }],
+  ['2022 Kamen Rider Revice The Movie Battle Familia.mkv', [], { type: 'movie', title: 'Kamen Rider Revice The Movie Battle Familia' }],
+  ['1957 Hati Malaya.mkv', [], { type: 'movie', title: 'Hati Malaya' }],
+  ['2001 A Space Odyssey (1968).mkv', [], { type: 'movie', title: '2001 A Space Odyssey', year: 1968 }],
+  ['1917 (2019).mkv', [], { type: 'movie', title: '1917', year: 2019 }],
+  ['2012.mkv', [], { type: 'movie', title: '2012' }],
+  ['2020.11.09 Nogizaka Skits Act 2 E01.mp4', [], { type: 'series', title: 'Nogizaka Skits Act 2', episode: 1 }],
+  ['210613Nogichuu.mp4', [], { type: 'series', title: 'Nogichuu', season: 2021, episode: 613 }],
+  ['28 RunSubs 210502 Soko Magattara Sakurazaka.mp4', [], { type: 'series', title: 'Soko Magattara Sakurazaka', season: 2021, episode: 502 }],
+  ['Show 768p S01E02.mkv', [], { type: 'series', title: 'Show', episode: 2 }],
+  ['07 S01E03.mkv', ['Drama', 'Hidden Love'], { type: 'series', title: 'Hidden Love', episode: 3 }],
+  ['Another Sky Saito Asuka English Subtitles.mp4', [], { type: 'movie', title: 'Another Sky Saito Asuka' }],
   ['172 Days (2023).mkv', ['Movies'], { type: 'movie', title: '172 Days', year: 2023 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
@@ -146,6 +167,26 @@ console.log(`parse: ${ok}/${cases.length} OK`);
   const nyS2 = mk(['NY S2--01.mkv', 'NY S2--02 (1).mkv', 'NY S2--03.mkv', 'NY S2--13 END.mkv'], 'fNy', ['Anime']);
   const owari = mk(['Owarigatari--01 Bagian01.mkv', 'Owarigatari--01 Bagian02.mkv', 'Owarigatari--02.mkv', 'Owarigatari--12 END.mkv'], 'fOw', ['Anime']);
   const ns = mk(['NS 057 058.mp4', 'NS 064 065.mp4', 'NS 068 069.mp4'], 'fNs', ['Anime']);
+  // putaran 2: nomor terakhir, rentang, angka menempel, grup rilis, lintas folder, single bernomor
+  const ajin2 = mk(['Ajin Season 2 - 01.mkv', 'Ajin Season 2 - 02.mkv', 'Ajin Season 2 - 03.mkv'], 'fAj', ['Anime']);
+  const conan = ['Detective Conan 751 752.mkv', 'Detective Conan 754 756.mkv', 'Detective Conan 757 758.mkv', 'Detective Conan 759 760.mkv', 'Detective Conan 761 762.mkv'].map((n, i) => ({ parent: 'fC' + i, parts: ['Anime', 'Conan ' + i], info: parseName(n, []) }));
+  const naruto = mk(['Naruto Shippuuden418.mp4', 'Naruto Shippuuden419.mp4', 'Naruto Shippuuden420.mp4', 'Naruto Shippuuden421.mp4', 'Naruto Shippuuden422.mp4'], 'fNa', ['Anime']);
+  const beauty = mk(['Beauty.Strategy.11.1080p.WEB-DL.H264-ADWeb.mkv', 'Beauty.Strategy.12.1080p.WEB-DL.H264-ADWeb.mkv', 'Beauty.Strategy.13.1080p.WEB-DL.H264-ADWeb.mkv', 'Beauty.Strategy.14.1080p.WEB-DL.H264-ADWeb.mkv', 'Beauty.Strategy.15.1080p.WEB-DL.H264-ADWeb.mkv'], 'fBe', ['Drama']);
+  const liu = Array.from({ length: 9 }, (_, i) => ({ parent: 'fL' + (i % 3), parts: ['Drama', 'Part ' + (i % 3)], info: parseName(`Are You the One - Hidden Charm - Liu Zhou Story ${i + 1}.mp4`, []) }));
+  const akito = [1, 2, 3, 4, 5].map((n) => ({ parent: 'fK', parts: ['Anime', 'Akito ' + n], info: parseName(`Code Geass Boukoku no Akito ${n}.mkv`, []) }));
+  const sequels = [2, 3, 4, 5, 6].map((n) => ({ parent: 'fS' + n, parts: ['Movies'], info: parseName(`Rocky ${n}.mkv`, ['Movies']) }));
+  const akbSing = mk(['AKB48 17th 1 Heavy Rotation.mp4', 'AKB48 17th 2 Namida no Seesaw Game.mp4', 'AKB48 29th 1a Eien Pressure.mp4', 'AKB48 29th 1b Eien Pressure Drama Ver.mp4', 'AKB48 43rd Single Kimi wa Melody Senbatsu.mp4', 'AKB48 43rd Single Make Noise HKT48.mp4'], 'fAkS', ['Music']);
+  const live = mk(['Nogizaka46 10th Year Birthday Live Day 1.mp4', 'Nogizaka46 4th Year Birthday Day 2.mp4', 'Nogizaka46 8th Birthday Live.mp4'], 'fLv', ['Music']);
+  detectNumberedEpisodes([...ajin2, ...conan, ...naruto, ...beauty, ...liu, ...akito, ...sequels, ...akbSing, ...live]);
+  assert.deepEqual(ajin2.map((x) => [x.info.type, x.info.title, x.info.season, x.info.episode]), [['series', 'Ajin', 2, 1], ['series', 'Ajin', 2, 2], ['series', 'Ajin', 2, 3]]);
+  assert.deepEqual(conan.map((x) => [x.info.type, x.info.title, x.info.episode]), [['series', 'Detective Conan', 751], ['series', 'Detective Conan', 754], ['series', 'Detective Conan', 757], ['series', 'Detective Conan', 759], ['series', 'Detective Conan', 761]]);
+  assert.deepEqual(naruto.map((x) => [x.info.title, x.info.episode]), [['Naruto Shippuuden', 418], ['Naruto Shippuuden', 419], ['Naruto Shippuuden', 420], ['Naruto Shippuuden', 421], ['Naruto Shippuuden', 422]]);
+  beauty.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.episode], ['series', 'Beauty Strategy', 11 + i]));
+  liu.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.episode], ['series', 'Are You the One - Hidden Charm - Liu Zhou Story', i + 1]));
+  akito.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.episode], ['series', 'Code Geass Boukoku no Akito', i + 1]));
+  sequels.forEach((x) => assert.equal(x.info.type, 'movie', 'sekuel lintas folder tetap film'));
+  assert.deepEqual(akbSing.map((x) => [x.info.type, x.info.title, x.info.season, x.info.episode]), [['series', 'AKB48', 17, 1], ['series', 'AKB48', 17, 2], ['series', 'AKB48', 29, 1], ['series', 'AKB48', 29, 2], ['series', 'AKB48', 43, 1], ['series', 'AKB48', 43, 2]]);
+  live.forEach((x) => assert.equal(x.info.type, 'movie', 'konser tetap judul sendiri'));
   detectNumberedEpisodes([...opm, ...ogbis, ...nonS2, ...nyS2, ...owari, ...ns]);
   assert.deepEqual(opm.map((x) => [x.info.type, x.info.title, x.info.season, x.info.episode]), [['series', 'One Punch Man', 2, 1], ['series', 'One Punch Man', 2, 2], ['series', 'One Punch Man', 2, 3], ['series', 'One Punch Man', 2, 12]]);
   assert.deepEqual(ogbis.map((x) => [x.info.title, x.info.episode]), [['OGBIS', 1], ['OGBIS', 2], ['OGBIS', 3], ['OGBIS', 12]]);
@@ -170,7 +211,7 @@ console.log(`parse: ${ok}/${cases.length} OK`);
   assert.deepEqual(sw.map((x) => [x.info.type, x.info.title, x.info.episode]), [['series', 'Strike Witches Operation Victory Arrow', 1], ['series', 'Strike Witches Operation Victory Arrow', 2], ['series', 'Strike Witches Operation Victory Arrow', 3]]);
   elm.forEach((x) => assert.equal(x.info.type, 'movie', 'sekuel film "Judul N - Subjudul" tetap film'));
   detectNumberedEpisodes([...imagin, ...knojo, ...upin, ...bareGeneric, ...solo300]);
-  imagin.forEach((x) => assert.deepEqual([x.info.type, x.info.title], ['series', '2022 Imagin Anime']));
+  imagin.forEach((x) => assert.deepEqual([x.info.type, x.info.title], ['series', 'Imagin Anime']));
   assert.deepEqual(imagin.map((x) => x.info.episode), [1, 2, 3, 7]);
   knojo.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.episode], ['series', '3DKnojo', 8 + i]));
   upin.forEach((x) => assert.deepEqual([x.info.type, x.info.title], ['series', 'Upin & Ipin']));
