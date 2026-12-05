@@ -32,18 +32,27 @@ function prop_(k) { var v = props_().getProperty(k); return (v === null || v ===
 // ---- Pengaturan: sheet "Config" lebih dulu, lalu Script Properties (kompatibilitas), lalu nilai bawaan ----
 var CONFIG_ROWS = [
   ['TMDB_KEY', 'WAJIB. API key TMDB (themoviedb.org/settings/api). RAHASIA, jangan bagikan sheet ini.'],
-  ['DRIVES', 'WAJIB. Format label=ID, pisahkan dengan koma. Contoh: Film=0ABcdef, Serial=0AXyz. ID ada di URL Shared Drive.'],
+  ['DRIVES', 'WAJIB. Shared Drive yang di-scan, format label=ID dipisah koma. Contoh: Film=0ABcdef, Serial=0AXyz. ID ada di URL Shared Drive.'],
   ['CF_ACCOUNT_ID', 'Cloudflare Account ID. Tidak perlu jika SKIP_PUBLISH=true.'],
   ['CF_KV_NAMESPACE_ID', 'ID KV namespace di Cloudflare. Tidak perlu jika SKIP_PUBLISH=true.'],
-  ['CF_API_TOKEN', 'Token Cloudflare (Workers KV Storage: Edit). RAHASIA. Tidak perlu jika SKIP_PUBLISH=true.'],
-  ['NOTIFY_EMAIL', 'Opsional. Alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email.'],
+  ['CF_API_TOKEN', 'Token Cloudflare (izin Workers KV Storage: Edit). RAHASIA. Tidak perlu jika SKIP_PUBLISH=true.'],
   ['SKIP_PUBLISH', 'Isi true untuk berhenti di sheet saja, tanpa kirim ke Cloudflare. Kosong = kirim.'],
-  ['ANIME_PATTERN', 'Opsional. Nama drive/folder yang cocok dianggap anime. Bawaan: anime|donghua|ova'],
-  ['TMDB_LANG', 'Opsional. Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID)'],
-  ['FETCH_DAILY_LIMIT', 'Opsional. Batas UrlFetch per 24 jam terakhir (bergulir, seperti kuota Google). Bawaan: 18000'],
-  ['KV_DAILY_LIMIT', 'Opsional. Batas tulis KV per hari. Bawaan: 900'],
-  ['RUNTIME_DAILY_MS', 'Opsional. Batas waktu trigger per hari (ms). Bawaan: 4800000 (80 menit)'],
-  ['ANILIST_SLEEP_MS', 'Opsional. Jeda antar permintaan AniList (ms). Bawaan: 2400']
+  ['KV_DAILY_LIMIT', 'Batas CLOUDFLARE: tulis Workers KV per hari (paket Free 1.000/hari, reset 00:00 UTC). Bawaan: 900.'],
+  ['FETCH_DAILY_LIMIT', 'Batas GOOGLE APPS SCRIPT: "URL Fetch calls" (akun pribadi 20.000 per 24 jam bergulir). Dipakai TMDB, AniList, dan kirim ke Cloudflare; baca daftar Google Drive ikut dihitung sebagai pengaman. Bawaan: 18000.'],
+  ['RUNTIME_DAILY_MS', 'Batas GOOGLE APPS SCRIPT: "Triggers total runtime" (akun pribadi 90 menit/hari), dalam milidetik. Bawaan: 4800000 (80 menit).'],
+  ['TMDB_LANG', 'Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID).'],
+  ['ANIME_PATTERN', 'Nama drive/folder yang cocok dianggap anime (dicari ke AniList lebih dulu). Bawaan: anime|donghua|ova'],
+  ['ANILIST_SLEEP_MS', 'Batas ANILIST (bukan Google): jeda antar permintaan supaya tidak melewati ±30 permintaan/menit. Bawaan: 2400.'],
+  ['NOTIFY_EMAIL', 'Alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email.']
+];
+// Kelompok di sheet Config (baris judul kelompok diabaikan saat membaca pengaturan).
+// Google Drive sendiri tidak punya baris batas: kuota Drive API jauh di atas kebutuhan scanner.
+var CONFIG_SECTIONS = [
+  ['Wajib', 'Tanpa ini scanner tidak bisa berjalan.', ['TMDB_KEY', 'DRIVES']],
+  ['Cloudflare (tujuan kirim data)', 'Tiga baris pertama tidak perlu diisi jika SKIP_PUBLISH=true.', ['CF_ACCOUNT_ID', 'CF_KV_NAMESPACE_ID', 'CF_API_TOKEN', 'SKIP_PUBLISH', 'KV_DAILY_LIMIT']],
+  ['Batas Google Apps Script', 'Kuota harian akun Google pribadi. Biarkan kosong untuk nilai bawaan.', ['FETCH_DAILY_LIMIT', 'RUNTIME_DAILY_MS']],
+  ['Sumber metadata (TMDB & AniList)', 'Opsional.', ['TMDB_LANG', 'ANIME_PATTERN', 'ANILIST_SLEEP_MS']],
+  ['Lainnya', 'Opsional.', ['NOTIFY_EMAIL']]
 ];
 var CFG_CACHE = null;
 function cfgReset_() { CFG_CACHE = null; }
@@ -66,16 +75,38 @@ function cfg(k, d) {
   var v = prop_(k);
   return v === '' ? d : v;
 }
-// Membuat sheet Config bila belum ada dan menambahkan baris yang kurang. Tidak pernah menimpa nilai.
+// Membuat sheet Config bila belum ada dan menata ulang barisnya per kelompok (Wajib, Cloudflare, Google, ...).
+// Nilai yang sudah diisi TIDAK pernah dihapus atau diubah; kunci yang tidak dikenal dipindah ke kelompok terakhir.
+function isConfigHeader_(k) { return /^—/.test(String(k)); }
 function ensureConfig_() {
   var sh = sheet_('Config', ['key', 'value', 'keterangan']);
-  var have = {};
-  readAll_(sh, 2).forEach(function (r) { have[String(r[0]).trim()] = true; });
-  var add = CONFIG_ROWS.filter(function (r) { return !have[r[0]]; }).map(function (r) { return [r[0], '', r[1]]; });
-  if (add.length) {
-    var start = Math.max(sh.getLastRow(), 1) + 1;
-    ensureRows_(sh, start + add.length);
-    sh.getRange(start, 1, add.length, 3).setValues(add);
+  var old = readAll_(sh, 3);
+  var val = {}, order = [];
+  old.forEach(function (r) {
+    var k = String(r[0]).trim();
+    if (!k || isConfigHeader_(k)) return;
+    if (!(k in val)) order.push(k);
+    if (r[1] !== '' && r[1] !== null && r[1] !== undefined) val[k] = r[1]; else if (!(k in val)) val[k] = '';
+  });
+  var desc = {};
+  CONFIG_ROWS.forEach(function (r) { desc[r[0]] = r[1]; });
+  var rows = [], known = {};
+  CONFIG_SECTIONS.forEach(function (sec) {
+    rows.push(['— ' + sec[0] + ' —', '', sec[1]]);
+    sec[2].forEach(function (k) { known[k] = 1; rows.push([k, k in val ? val[k] : '', desc[k] || '']); });
+  });
+  var extra = order.filter(function (k) { return !known[k]; });
+  if (extra.length) {
+    rows.push(['— Tidak dikenal —', '', 'Kunci ini tidak dipakai scanner versi sekarang. Boleh dihapus.']);
+    extra.forEach(function (k) { rows.push([k, val[k], '']); });
+  }
+  var same = old.length === rows.length && rows.every(function (r, i) {
+    return String(old[i][0]).trim() === r[0] && String(old[i][1]) === String(r[1]) && String(old[i][2]) === r[2];
+  });
+  if (!same) {
+    ensureRows_(sh, rows.length + 1);
+    if (old.length) sh.getRange(2, 1, old.length, 3).clearContent();
+    sh.getRange(2, 1, rows.length, 3).setValues(rows);
   }
   cfgReset_();
   return sh;
@@ -1450,9 +1481,9 @@ function writeStatus_(msg) {
       ['Judul / file', (st.titles || 0) + ' / ' + (st.files || 0)],
       ['Belum dicocokkan', st.pending === undefined ? '-' : st.pending],
       ['File dilewati (lihat sheet Skipped)', st.skipped || 0],
-      ['UrlFetch 24 jam terakhir', fetchUsed_() + ' / ' + fetchLimit_() + (Date.now() < fetchPausedUntil_() ? ' (jeda sampai ' + new Date(fetchPausedUntil_()).toISOString() + ')' : '')],
-      ['Tulis KV hari ini', counter_('KVW_DAY') + ' / ' + kvLimit_()],
-      ['Waktu trigger hari ini (menit)', Math.round(counter_('RUN_DAY') / 60000) + ' / ' + Math.round(runtimeLimit_() / 60000)],
+      ['Google: UrlFetch 24 jam terakhir', fetchUsed_() + ' / ' + fetchLimit_() + (Date.now() < fetchPausedUntil_() ? ' (jeda sampai ' + new Date(fetchPausedUntil_()).toISOString() + ')' : '')],
+      ['Cloudflare: tulis KV hari ini', counter_('KVW_DAY') + ' / ' + kvLimit_()],
+      ['Google: waktu trigger hari ini (menit)', Math.round(counter_('RUN_DAY') / 60000) + ' / ' + Math.round(runtimeLimit_() / 60000)],
       ['Error terakhir', st.lastError || '-']
     ];
     ensureRows_(sh, rows.length + 1);

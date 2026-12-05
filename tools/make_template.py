@@ -17,6 +17,8 @@ TITLE_COLS = array_const('TITLE_COLS')
 FILE_COLS = array_const('FILE_COLS')
 cfg_block = re.search(r"var CONFIG_ROWS = \[(.*?)\n\];", code, re.S).group(1)
 CONFIG_ROWS = re.findall(r"\['([A-Z_]+)', '(.*?)'\]", cfg_block)
+sec_block = re.search(r"var CONFIG_SECTIONS = \[(.*?)\n\];", code, re.S).group(1)
+CONFIG_SECTIONS = [(t, d, re.findall(r"'([A-Z_]+)'", keys)) for t, d, keys in re.findall(r"\['([^']+)', '([^']*)', \[([^\]]*)\]\]", sec_block)]
 SKIPPED_COLS = ['fileId', 'name', 'path', 'reason']
 
 ARIAL = 'Arial'
@@ -51,11 +53,22 @@ for i, (c, w) in enumerate([('key', 24), ('value', 44), ('keterangan', 90)], 1):
     cell = cfg.cell(row=1, column=i, value=c)
     cell.font, cell.fill = head_font, head_fill
     cfg.column_dimensions[cell.column_letter].width = w
-for r, (key, desc) in enumerate(CONFIG_ROWS, 2):
-    cfg.cell(row=r, column=1, value=key).font = Font(name=ARIAL, bold=True)
-    v = cfg.cell(row=r, column=2); v.fill = input_fill; v.font = Font(name=ARIAL, color='0000FF')
-    v.alignment = Alignment(wrap_text=False)
-    d = cfg.cell(row=r, column=3, value=desc); d.font = body
+# sama dengan susunan yang dibuat ensureConfig_(): baris judul kelompok, lalu kunci-kuncinya
+desc = dict(CONFIG_ROWS)
+sec_fill = PatternFill('solid', fgColor='D9E1F2')
+r = 2
+for title, sdesc, keys in CONFIG_SECTIONS:
+    for col, val in ((1, '— %s —' % title), (3, sdesc)):
+        c = cfg.cell(row=r, column=col, value=val); c.font = Font(name=ARIAL, bold=True, italic=(col == 3))
+    for col in (1, 2, 3): cfg.cell(row=r, column=col).fill = sec_fill
+    r += 1
+    for key in keys:
+        cfg.cell(row=r, column=1, value=key).font = Font(name=ARIAL, bold=True)
+        v = cfg.cell(row=r, column=2); v.fill = input_fill; v.font = Font(name=ARIAL, color='0000FF')
+        v.alignment = Alignment(wrap_text=False)
+        cfg.cell(row=r, column=3, value=desc[key]).font = body
+        r += 1
+assert sum(len(k) for _, _, k in CONFIG_SECTIONS) == len(CONFIG_ROWS), 'setiap kunci CONFIG_ROWS harus ada di CONFIG_SECTIONS'
 cfg.freeze_panes = 'A2'
 
 # Legenda (kolom E; scanner hanya membaca kolom A:B sehingga aman)
