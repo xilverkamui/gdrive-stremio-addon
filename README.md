@@ -81,7 +81,7 @@ Simpan tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`.
 | `CF_API_TOKEN` | dari langkah 2.6 (idem) |
 | `ANIME_PATTERN` | (opsional) default `anime\|donghua\|ova`. Nama drive/folder yang cocok dianggap anime → dicari ke AniList lebih dulu |
 | `TMDB_LANG` | (opsional) default `en-US`, mis. `id-ID` |
-| `FETCH_DAILY_LIMIT`, `KV_DAILY_LIMIT`, `RUNTIME_DAILY_MS`, `ANILIST_SLEEP_MS` | (opsional) batas harian dan jeda. Biarkan kosong untuk nilai bawaan |
+| `FETCH_DAILY_LIMIT`, `KV_DAILY_LIMIT`, `RUNTIME_DAILY_MS`, `ANILIST_SLEEP_MS` | (opsional) batas harian dan jeda. Biarkan kosong untuk nilai bawaan. `FETCH_DAILY_LIMIT` dihitung untuk 24 jam terakhir (bergulir), sama seperti cara Google menghitung kuota UrlFetch |
 
    Kolom `value` yang kosong berarti: pakai Script Properties dengan nama yang sama (jika Anda dulu mengisinya di sana), lalu nilai bawaan. Status scan dan penghitung kuota harian tetap disimpan di Script Properties dan bukan bagian dari `Config`.
 
@@ -104,7 +104,12 @@ Perkiraan untuk koleksi besar (puluhan ribu file), berdasarkan kuota Google dan 
 | Kirim ke Cloudflare KV | Free: 1000 tulis/hari, scanner memakai maks. 900 | ±1 hari (512 bucket + halaman katalog; bisa 2 hari jika judul sangat banyak) |
 | Scan bulanan berikutnya | hanya judul/episode baru | umumnya beberapa menit |
 
-Pantau lewat **Drive Addon → Lihat status** atau sheet `Status`. Jika kuota harian habis, scanner menunggu dan lanjut sendiri esok harinya. Anda tidak perlu melakukan apa pun.
+Pantau lewat **Drive Addon → Lihat status** atau sheet `Status`. Jika kuota habis, scanner menunggu dan lanjut sendiri. Anda tidak perlu melakukan apa pun.
+
+- Kuota UrlFetch Google (20.000 per hari untuk akun pribadi) tidak reset pada jam tetap; Google menghitung 24 jam terakhir. Scanner menghitung dengan cara yang sama dan berhenti di 18.000.
+- Jika Google tetap menolak dengan pesan *Service invoked too many times for one day: urlfetch*, scanner menganggapnya jeda (bukan error) dan mencoba lagi setiap 1 jam. Status menampilkan "jeda sampai …".
+- Scan baru dihentikan otomatis jika terjadi lebih dari 30 error **beruntun** (bukan error kuota). Satu eksekusi yang berhasil mereset hitungan ini.
+- Jika scan terhenti di tengah pencocokan, pilih **Drive Addon → Lanjutkan pencocokan yang terhenti**. Menu ini melanjutkan judul yang masih `pending` tanpa membaca drive lagi. Jangan pakai **Mulai scan penuh** untuk ini, karena menu itu membaca ulang semua drive.
 
 Urutan kirim: bucket judul dulu, lalu katalog dan pencarian. Katalog baru muncul di Nuvio setelah bagian itu terkirim.
 

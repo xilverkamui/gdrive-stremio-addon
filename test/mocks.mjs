@@ -49,7 +49,16 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
   const triggers = [];
   const log = { driveList: 0, fetch: 0, kvWrites: 0, kvCalls: 0, anilist: 0, tmdb: 0 };
   const kv = {};
-  const clock = { offsetDays: 0 };
+  const clock = { offsetDays: 0, offsetMs: 0 };
+  // Jam tiruan: Date di dalam Code.gs ikut maju saat tes memajukan clock.
+  const shift = () => clock.offsetDays * 86400000 + clock.offsetMs;
+  const RealDate = Date;
+  class FakeDate extends RealDate {
+    constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + shift()); }
+    static now() { return RealDate.now() + shift(); }
+  }
+  // Kuota UrlFetch "asli" Google tiruan: lempar error seperti Google jika terlampaui.
+  const googleQuota = { limit: Infinity, used: 0 };
   const mails = [];
   const mailState = { fail: false };
   const MailApp = { sendEmail: (to, subject, body) => { if (mailState.fail) throw new Error('mail down'); mails.push({ to, subject, body }); } };
@@ -62,7 +71,12 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
   };
   const resp = (code, body) => ({ getResponseCode: () => code, getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body)) });
 
+  function quotaCheck() {
+    if (googleQuota.used >= googleQuota.limit) throw new Error('Service invoked too many times for one day: urlfetch.');
+    googleQuota.used++;
+  }
   function route(url, opts = {}) {
+    quotaCheck();
     log.fetch++;
     const u = new URL(url);
     if (u.host === 'api.themoviedb.org') {
@@ -85,7 +99,10 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
   }
   const UrlFetchApp = {
     fetch: (url, opts) => route(url, opts),
-    fetchAll: (reqs) => reqs.map((r) => route(r.url, r)),
+    fetchAll: (reqs) => {
+      if (googleQuota.used + reqs.length > googleQuota.limit) throw new Error('Service invoked too many times for one day: urlfetch.');
+      return reqs.map((r) => route(r.url, r));
+    },
   };
 
   const Drive = {
@@ -111,15 +128,15 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
   };
   const LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
   const Utilities = {
-    formatDate: (d) => new Date(d.getTime() + clock.offsetDays * 86400000).toISOString().slice(0, 10),
+    formatDate: (d) => new RealDate(d.getTime()).toISOString().slice(0, 10),
     computeDigest: (_a, s) => [...crypto.createHash('md5').update(s, 'utf8').digest()].map((b) => (b > 127 ? b - 256 : b)),
     sleep: () => {},
     DigestAlgorithm: { MD5: 'MD5' },
     Charset: { UTF_8: 'UTF_8' },
   };
   return {
-    globals: { ...sheetApp, MailApp, PropertiesService, UrlFetchApp, Drive, ScriptApp, LockService, Utilities },
-    sheetApp, propsStore, triggers, log, kv, clock, resp, mails, mailState,
+    globals: { ...sheetApp, MailApp, PropertiesService, UrlFetchApp, Drive, ScriptApp, LockService, Utilities, Date: FakeDate },
+    sheetApp, propsStore, triggers, log, kv, clock, resp, mails, mailState, googleQuota,
     setProps(o) { Object.assign(propsStore, o); },
     activeTriggers: (fn) => triggers.filter((t) => !t.deleted && t.fn === fn).length,
   };

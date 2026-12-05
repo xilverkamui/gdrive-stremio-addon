@@ -239,6 +239,93 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('proses ulang dari Raw OK');
 }
 
+// ---------- 6f. penghitung UrlFetch 24 jam bergulir ----------
+{
+  const c = setup({ FETCH_DAILY_LIMIT: '12', SKIP_PUBLISH: 'true' });
+  c.s.startScan_(false);
+  for (let i = 0; i < 10; i++) c.s.continueScan();
+  const used1 = c.env.log.fetch;
+  assert.ok(used1 <= 12, 'dibatasi: ' + used1);
+  // ganti hari kalender UTC tapi belum 24 jam: kuota belum boleh pulih (dulu reset di 00:00 UTC)
+  c.env.clock.offsetMs = 12 * 3600 * 1000;
+  for (let i = 0; i < 5; i++) c.s.continueScan();
+  assert.equal(c.env.log.fetch, used1, 'belum 24 jam → tidak ada UrlFetch baru');
+  // lewat 25 jam: kuota pulih
+  c.env.clock.offsetMs = 26 * 3600 * 1000;
+  c.s.continueScan();
+  assert.ok(c.env.log.fetch > used1, 'kuota pulih setelah 24 jam');
+  // migrasi: hitungan harian lama (FETCH_DAY) ikut terhitung saat FETCH_HOURS belum ada
+  const m = setup({ FETCH_DAILY_LIMIT: '505', SKIP_PUBLISH: 'true' });
+  m.env.propsStore.FETCH_DAY = new Date().toISOString().slice(0, 10) + ':500';
+  m.s.startScan_(false);
+  for (let i = 0; i < 5; i++) m.s.continueScan();
+  assert.ok(m.env.log.fetch <= 5, 'sisa kuota setelah migrasi: ' + m.env.log.fetch);
+  console.log('penghitung UrlFetch 24 jam bergulir OK');
+}
+
+// ---------- 6g. Google menolak karena kuota habis → jeda, bukan error ----------
+{
+  const c = setup({ SKIP_PUBLISH: 'true' });
+  c.env.googleQuota.limit = 8; // Google kehabisan kuota lebih dulu dari hitungan kita (18000)
+  c.s.startScan_(false);
+  for (let i = 0; i < 40; i++) { c.s.continueScan(); c.env.clock.offsetMs += 10 * 60 * 1000; }
+  let st = c.s.getState_();
+  assert.notEqual(st.stage, 'idle', 'scan tidak dihentikan walau ditolak berkali-kali');
+  assert.ok(!st.failRuns, 'tidak dihitung sebagai error beruntun');
+  assert.equal(c.env.activeTriggers('continueScan'), 1, 'trigger tetap ada');
+  assert.ok(/invoked too many times/.test(st.lastError));
+  // jeda: dalam satu jam setelah ditolak tidak ada percobaan baru
+  const statusRows = c.env.sheetApp.sheets.Status.data;
+  assert.ok(String(statusRows[6][1]).includes('jeda sampai'), 'status menampilkan jeda: ' + statusRows[6][1]);
+  // kuota Google pulih → scan selesai sendiri
+  c.env.googleQuota.limit = Infinity;
+  c.env.clock.offsetMs += 2 * 3600 * 1000;
+  runToIdle(c.s, c.env);
+  assert.ok(titlesRows(c.env).every((r) => r[col.status] !== 'pending'));
+  console.log('kuota Google habis ditangani sebagai jeda OK');
+}
+
+// ---------- 6h. error biasa beruntun tetap menghentikan scan; run sukses mereset hitungan ----------
+{
+  const c = setup({ SKIP_PUBLISH: 'true' });
+  c.s.startScan_(false);
+  const realList = c.env.globals.Drive.Files.list;
+  let fail = true;
+  c.env.globals.Drive.Files.list = (a) => { if (fail) throw new Error('boom'); return realList(a); };
+  for (let i = 0; i < 5; i++) c.s.continueScan();
+  assert.equal(c.s.getState_().failRuns, 5);
+  fail = false;
+  c.s.continueScan();
+  assert.ok(!c.s.getState_().failRuns, 'direset setelah run sukses');
+  fail = true;
+  for (let i = 0; i < 31; i++) c.s.continueScan();
+  assert.equal(c.s.getState_().stage, 'idle', 'dihentikan setelah >30 error beruntun');
+  console.log('error beruntun & reset OK');
+}
+
+// ---------- 6i. lanjutkan pencocokan yang terhenti ----------
+{
+  const c = setup({ SKIP_PUBLISH: 'true', FETCH_DAILY_LIMIT: '8' });
+  c.s.startScan_(false);
+  for (let i = 0; i < 6; i++) c.s.continueScan();
+  assert.equal(c.s.getState_().stage, 'lookup');
+  // simulasikan scan yang dihentikan di tengah lookup
+  const st = c.s.getState_(); st.stage = 'idle'; c.env.propsStore.STATE = JSON.stringify(st);
+  const pendingBefore = titlesRows(c.env).filter((r) => r[col.status] === 'pending').length;
+  assert.ok(pendingBefore > 0);
+  const listBefore = c.env.log.driveList;
+  c.env.propsStore.FETCH_DAILY_LIMIT = '';
+  c.s.menuResumeLookup();
+  runToIdle(c.s, c.env);
+  assert.equal(c.env.log.driveList, listBefore, 'tidak membaca drive lagi');
+  assert.equal(titlesRows(c.env).filter((r) => r[col.status] === 'pending').length, 0);
+  assert.ok(c.env.sheetApp.alerts.some((m) => m.includes('dilanjutkan')));
+  // tidak ada yang pending → hanya pesan
+  c.s.menuResumeLookup();
+  assert.ok(c.env.sheetApp.alerts.at(-1).includes('Tidak ada judul'));
+  console.log('lanjutkan pencocokan OK');
+}
+
 // ---------- 7. DRIVES kosong & menu ----------
 {
   const env = makeEnv({ files: {} });

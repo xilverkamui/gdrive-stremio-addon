@@ -40,7 +40,7 @@ var CONFIG_ROWS = [
   ['SKIP_PUBLISH', 'Isi true untuk berhenti di sheet saja, tanpa kirim ke Cloudflare. Kosong = kirim.'],
   ['ANIME_PATTERN', 'Opsional. Nama drive/folder yang cocok dianggap anime. Bawaan: anime|donghua|ova'],
   ['TMDB_LANG', 'Opsional. Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID)'],
-  ['FETCH_DAILY_LIMIT', 'Opsional. Batas UrlFetch per hari. Bawaan: 18000'],
+  ['FETCH_DAILY_LIMIT', 'Opsional. Batas UrlFetch per 24 jam terakhir (bergulir, seperti kuota Google). Bawaan: 18000'],
   ['KV_DAILY_LIMIT', 'Opsional. Batas tulis KV per hari. Bawaan: 900'],
   ['RUNTIME_DAILY_MS', 'Opsional. Batas waktu trigger per hari (ms). Bawaan: 4800000 (80 menit)'],
   ['ANILIST_SLEEP_MS', 'Opsional. Jeda antar permintaan AniList (ms). Bawaan: 2400']
@@ -91,10 +91,44 @@ function bump_(name, n) {
   return c;
 }
 function fetchLimit_() { return Number(cfg('FETCH_DAILY_LIMIT', 18000)); }
+
+// ---- Penghitung UrlFetch 24 jam bergulir ----
+// Kuota UrlFetch Google (20.000/hari untuk akun pribadi) tidak reset pada jam tetap; yang dihitung
+// adalah 24 jam terakhir. Karena itu pemakaian dicatat per jam dan dijumlahkan untuk 25 slot jam
+// terakhir (1 slot ekstra supaya pembulatan ke jam tidak pernah membuat hitungan lebih kecil dari Google).
+var HOUR_MS = 3600 * 1000;
+var FETCH_WINDOW_HOURS = 25;
+var FETCH_PAUSE_MS = 60 * 60 * 1000; // jeda setelah Google menolak karena kuota habis
+function fetchHours_() {
+  var raw = prop_('FETCH_HOURS');
+  var map = {};
+  if (raw) { try { map = JSON.parse(raw) || {}; } catch (e) { map = {}; } }
+  else if (counter_('FETCH_DAY') > 0) {
+    // migrasi dari penghitung harian lama: anggap pemakaian hari ini terjadi pada jam ini
+    map[String(Math.floor(Date.now() / HOUR_MS))] = counter_('FETCH_DAY');
+  }
+  var oldest = Math.floor(Date.now() / HOUR_MS) - FETCH_WINDOW_HOURS;
+  Object.keys(map).forEach(function (h) { if (Number(h) <= oldest) delete map[h]; });
+  return map;
+}
+function fetchUsed_() {
+  var map = fetchHours_(), sum = 0;
+  Object.keys(map).forEach(function (h) { sum += Number(map[h]) || 0; });
+  return sum;
+}
+function bumpFetch_(n) {
+  var map = fetchHours_();
+  var h = String(Math.floor(Date.now() / HOUR_MS));
+  map[h] = (Number(map[h]) || 0) + n;
+  props_().setProperty('FETCH_HOURS', JSON.stringify(map));
+}
+function fetchPausedUntil_() { return Number(prop_('FETCH_PAUSE_UNTIL')) || 0; }
+function pauseFetch_() { props_().setProperty('FETCH_PAUSE_UNTIL', String(Date.now() + FETCH_PAUSE_MS)); }
+function isQuotaError_(msg) { return /invoked too many times/i.test(String(msg || '')); }
 function skipPublish_() { return /^(1|true|ya|yes)$/i.test(String(cfg('SKIP_PUBLISH', '')).trim()); }
 function kvLimit_() { return Number(cfg('KV_DAILY_LIMIT', 900)); }
 function runtimeLimit_() { return Number(cfg('RUNTIME_DAILY_MS', 80 * 60 * 1000)); }
-function fetchRoom_() { return fetchLimit_() - counter_('FETCH_DAY'); }
+function fetchRoom_() { return Date.now() < fetchPausedUntil_() ? 0 : fetchLimit_() - fetchUsed_(); }
 function kvRoom_() { return kvLimit_() - counter_('KVW_DAY'); }
 
 function getState_() {
@@ -308,6 +342,7 @@ function onOpen() {
     .addItem('2. Mulai scan penuh', 'menuStart')
     .addItem('Proses ulang dari data Raw (tanpa baca drive)', 'menuRegroup')
     .addItem('Lanjutkan sekarang (manual)', 'menuContinue')
+    .addItem('Lanjutkan pencocokan yang terhenti', 'menuResumeLookup')
     .addItem('Terapkan override & publish', 'applyOverrides')
     .addItem('Kirim ke Cloudflare sekarang', 'menuPublish')
     .addItem('Lihat status', 'showStatus')
@@ -373,6 +408,22 @@ function menuRegroup() {
   continueScan();
 }
 function menuContinue() { continueScan(); showStatus(); }
+// Melanjutkan pencocokan judul yang masih 'pending' setelah scan terhenti (mis. dihentikan karena error),
+// tanpa membaca drive dan tanpa mengelompokkan ulang. Judul yang sudah cocok tidak dicari lagi.
+function menuResumeLookup() {
+  cfgReset_();
+  var st = getState_();
+  if (st.stage && st.stage !== 'idle') { alert_('Scan masih berjalan (tahap: ' + st.stage + '). Tidak perlu dilanjutkan manual.'); return; }
+  var rows = readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length);
+  var left = rows.filter(function (r) { return r[T.status] === 'pending'; }).length;
+  if (!left) { alert_('Tidak ada judul yang menunggu pencocokan.'); return; }
+  st.stage = 'lookup'; st.failRuns = 0; st.pending = left;
+  setState_(st);
+  ensureContinuation_();
+  writeStatus_('Pencocokan dilanjutkan: sisa ' + left + ' judul.');
+  alert_('Pencocokan dilanjutkan untuk ' + left + ' judul. Berjalan otomatis di latar belakang.');
+  continueScan();
+}
 
 function startScan_(manual) {
   ensureConfig_();
@@ -424,11 +475,22 @@ function continueScan() {
     }
     st = getState_();
     if (st.stage === 'idle') removeTriggers_(CONT_HANDLER);
+    if (st.failRuns) { st.failRuns = 0; setState_(st); } // run berhasil → hitungan error beruntun mulai dari nol
   } catch (e) {
-    var s = getState_(); s.errors = (s.errors || 0) + 1; s.lastError = String(e && e.message || e).slice(0, 300);
+    var msg = String(e && e.message || e);
+    var s = getState_();
+    if (isQuotaError_(msg)) {
+      // Kuota Google habis lebih dulu dari hitungan kita: ini jeda, bukan error. Coba lagi setelah FETCH_PAUSE_MS.
+      pauseFetch_();
+      s.lastError = msg.slice(0, 300);
+      setState_(s);
+      writeStatus_('Menunggu: kuota UrlFetch Google habis. Dicoba lagi otomatis setelah ' + new Date(fetchPausedUntil_()).toISOString() + '.');
+      return;
+    }
+    s.errors = (s.errors || 0) + 1; s.failRuns = (s.failRuns || 0) + 1; s.lastError = msg.slice(0, 300);
     setState_(s);
     writeStatus_('Error: ' + s.lastError);
-    if (s.errors > 30) { s.stage = 'idle'; setState_(s); removeTriggers_(CONT_HANDLER); writeStatus_('Dihentikan: terlalu banyak error. ' + s.lastError); notify_('Scan dihentikan karena error', 'Scan berhenti setelah terlalu banyak error beruntun.\nError terakhir: ' + s.lastError + '\nPeriksa sheet Status, perbaiki penyebabnya, lalu jalankan Mulai scan penuh lagi.'); }
+    if (s.failRuns > 30) { s.stage = 'idle'; setState_(s); removeTriggers_(CONT_HANDLER); writeStatus_('Dihentikan: terlalu banyak error. ' + s.lastError); notify_('Scan dihentikan karena error', 'Scan berhenti setelah terlalu banyak error beruntun.\nError terakhir: ' + s.lastError + '\nPeriksa sheet Status, perbaiki penyebabnya, lalu jalankan Mulai scan penuh lagi.'); }
   } finally {
     bump_('RUN_DAY', Math.max(1000, Date.now() - t0));
     lock.releaseLock();
@@ -454,7 +516,7 @@ function stageList_(st, ctx) {
     do {
       if (timeLeft_(ctx) < 20000) { setState_(st); writeStatus_('Membaca drive ' + d.name + ' … (' + st.rawRows + ' item)'); return; }
       if (fetchRoom_() < 1) { setState_(st); writeStatus_('Menunggu kuota harian UrlFetch.'); return; }
-      bump_('FETCH_DAY', 1);
+      bumpFetch_(1);
       var res = Drive.Files.list({
         corpora: 'drive', driveId: d.id, includeItemsFromAllDrives: true, supportsAllDrives: true,
         q: 'trashed = false', pageSize: 1000, pageToken: st.pageToken || undefined,
@@ -608,7 +670,7 @@ var ANILIST_FIELDS = 'id title{romaji english native} format seasonYear startDat
 // Satu panggilan AniList. Mengembalikan {status, data}. 429 → status 429.
 function anilistCall_(query, variables) {
   if (fetchRoom_() < 1) return { status: 0, data: null };
-  bump_('FETCH_DAY', 1);
+  bumpFetch_(1);
   var res = UrlFetchApp.fetch('https://graphql.anilist.co', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     payload: JSON.stringify({ query: query, variables: variables })
@@ -691,7 +753,7 @@ function stageLookup_(st, ctx) {
     if (ov.type === 'none') { apply(i, null); continue; }
     if (timeLeft_(ctx) < 15000 || fetchRoom_() < 1) { rest.push(i); continue; }
     if (ov.type === 'tmdb') {
-      bump_('FETCH_DAY', 1);
+      bumpFetch_(1);
       var rr = tmdbGet_('/' + ov.kind + '/' + ov.id, {});
       if (rr.getResponseCode() === 200) apply(i, tmdbHit_(JSON.parse(rr.getContentText()), ov.kind === 'movie' ? 'movie' : 'tv'), ov);
       else { r[T.status] = 'unmatched'; r[T.applied_override] = ovText; r[T.overview] = 'Override gagal (HTTP ' + rr.getResponseCode() + ')'; dirty = true; }
@@ -728,7 +790,7 @@ function stageLookup_(st, ctx) {
       if (r[T.guess_year]) params[isMovie ? 'year' : 'first_air_date_year'] = r[T.guess_year];
       return tmdbReq_(isMovie ? '/search/movie' : '/search/tv', params);
     });
-    bump_('FETCH_DAY', reqs.length);
+    bumpFetch_(reqs.length);
     var resps = UrlFetchApp.fetchAll(reqs);
     for (var k = 0; k < chunk.length; k++) {
       var code = resps[k].getResponseCode();
@@ -756,7 +818,7 @@ function stageLookup_(st, ctx) {
       var r = rows[i];
       return tmdbReq_(r[T.kind] === 'movie' ? '/search/movie' : '/search/tv', { query: r[T.guess_title] });
     });
-    bump_('FETCH_DAY', reqs2.length);
+    bumpFetch_(reqs2.length);
     var resps2 = UrlFetchApp.fetchAll(reqs2);
     for (var k2 = 0; k2 < chunk2.length; k2++) {
       var c2 = resps2[k2].getResponseCode();
@@ -792,7 +854,7 @@ function stageLookup_(st, ctx) {
       var isMovie = row[T.kind] === 'movie';
       var params = { query: row[T.guess_title] };
       if (row[T.guess_year]) params[isMovie ? 'year' : 'first_air_date_year'] = row[T.guess_year];
-      bump_('FETCH_DAY', 1);
+      bumpFetch_(1);
       var tr = tmdbGet_(isMovie ? '/search/movie' : '/search/tv', params);
       var th = null;
       if (tr.getResponseCode() === 200) th = tmdbPick_(JSON.parse(tr.getContentText()).results, row[T.guess_title], Number(row[T.guess_year]) || null, isMovie ? 'movie' : 'tv');
@@ -911,7 +973,7 @@ function buildEntries_() {
 function kvBulk_(pairs) {
   var acc = cfg('CF_ACCOUNT_ID', ''), ns = cfg('CF_KV_NAMESPACE_ID', ''), tok = cfg('CF_API_TOKEN', '');
   var url = 'https://api.cloudflare.com/client/v4/accounts/' + acc + '/storage/kv/namespaces/' + ns + '/bulk';
-  bump_('FETCH_DAY', 1);
+  bumpFetch_(1);
   var res = UrlFetchApp.fetch(url, {
     method: 'put', contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + tok },
@@ -996,7 +1058,7 @@ function writeStatus_(msg) {
       ['Judul / file', (st.titles || 0) + ' / ' + (st.files || 0)],
       ['Belum dicocokkan', st.pending === undefined ? '-' : st.pending],
       ['File dilewati (lihat sheet Skipped)', st.skipped || 0],
-      ['UrlFetch hari ini', counter_('FETCH_DAY') + ' / ' + fetchLimit_()],
+      ['UrlFetch 24 jam terakhir', fetchUsed_() + ' / ' + fetchLimit_() + (Date.now() < fetchPausedUntil_() ? ' (jeda sampai ' + new Date(fetchPausedUntil_()).toISOString() + ')' : '')],
       ['Tulis KV hari ini', counter_('KVW_DAY') + ' / ' + kvLimit_()],
       ['Waktu trigger hari ini (menit)', Math.round(counter_('RUN_DAY') / 60000) + ' / ' + Math.round(runtimeLimit_() / 60000)],
       ['Error terakhir', st.lastError || '-']
