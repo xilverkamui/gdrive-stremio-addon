@@ -22,7 +22,7 @@ var CONT_HANDLER = 'continueScan';
 var MONTHLY_HANDLER = 'monthlyScan';
 var VIDEO_EXT = /\.(mkv|mp4|m4v|avi|mov|wmv|ts|webm|mpg|mpeg)$/i;
 var TITLE_COLS = ['key', 'kind', 'guess_title', 'guess_year', 'src', 'ext_id', 'name', 'year', 'poster', 'backdrop', 'overview', 'status', 'override', 'applied_override', 'checked_at', 'files', 'added'];
-var FILE_COLS = ['fileId', 'drive', 'name', 'size', 'modified', 'key', 'season', 'episode'];
+var FILE_COLS = ['fileId', 'drive', 'name', 'size', 'modified', 'key', 'season', 'episode', 'episode_end'];
 var RAW_COLS = ['id', 'name', 'mime', 'size', 'modified', 'parent', 'drive'];
 var T = {}; TITLE_COLS.forEach(function (c, i) { T[c] = i; });
 
@@ -32,18 +32,27 @@ function prop_(k) { var v = props_().getProperty(k); return (v === null || v ===
 // ---- Pengaturan: sheet "Config" lebih dulu, lalu Script Properties (kompatibilitas), lalu nilai bawaan ----
 var CONFIG_ROWS = [
   ['TMDB_KEY', 'WAJIB. API key TMDB (themoviedb.org/settings/api). RAHASIA, jangan bagikan sheet ini.'],
-  ['DRIVES', 'WAJIB. Format label=ID, pisahkan dengan koma. Contoh: Film=0ABcdef, Serial=0AXyz. ID ada di URL Shared Drive.'],
+  ['DRIVES', 'WAJIB. Shared Drive yang di-scan, format label=ID dipisah koma. Contoh: Film=0ABcdef, Serial=0AXyz. ID ada di URL Shared Drive.'],
   ['CF_ACCOUNT_ID', 'Cloudflare Account ID. Tidak perlu jika SKIP_PUBLISH=true.'],
   ['CF_KV_NAMESPACE_ID', 'ID KV namespace di Cloudflare. Tidak perlu jika SKIP_PUBLISH=true.'],
-  ['CF_API_TOKEN', 'Token Cloudflare (Workers KV Storage: Edit). RAHASIA. Tidak perlu jika SKIP_PUBLISH=true.'],
-  ['NOTIFY_EMAIL', 'Opsional. Alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email.'],
+  ['CF_API_TOKEN', 'Token Cloudflare (izin Workers KV Storage: Edit). RAHASIA. Tidak perlu jika SKIP_PUBLISH=true.'],
   ['SKIP_PUBLISH', 'Isi true untuk berhenti di sheet saja, tanpa kirim ke Cloudflare. Kosong = kirim.'],
-  ['ANIME_PATTERN', 'Opsional. Nama drive/folder yang cocok dianggap anime. Bawaan: anime|donghua|ova'],
-  ['TMDB_LANG', 'Opsional. Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID)'],
-  ['FETCH_DAILY_LIMIT', 'Opsional. Batas UrlFetch per 24 jam terakhir (bergulir, seperti kuota Google). Bawaan: 18000'],
-  ['KV_DAILY_LIMIT', 'Opsional. Batas tulis KV per hari. Bawaan: 900'],
-  ['RUNTIME_DAILY_MS', 'Opsional. Batas waktu trigger per hari (ms). Bawaan: 4800000 (80 menit)'],
-  ['ANILIST_SLEEP_MS', 'Opsional. Jeda antar permintaan AniList (ms). Bawaan: 2400']
+  ['KV_DAILY_LIMIT', 'Batas CLOUDFLARE: tulis Workers KV per hari (paket Free 1.000/hari, reset 00:00 UTC). Bawaan: 900.'],
+  ['FETCH_DAILY_LIMIT', 'Batas GOOGLE APPS SCRIPT: "URL Fetch calls" (akun pribadi 20.000 per 24 jam bergulir). Dipakai TMDB, AniList, dan kirim ke Cloudflare; baca daftar Google Drive ikut dihitung sebagai pengaman. Bawaan: 18000.'],
+  ['RUNTIME_DAILY_MS', 'Batas GOOGLE APPS SCRIPT: "Triggers total runtime" (akun pribadi 90 menit/hari), dalam milidetik. Bawaan: 4800000 (80 menit).'],
+  ['TMDB_LANG', 'Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID).'],
+  ['ANIME_PATTERN', 'Kata (regex, pisahkan dengan |) pada label drive atau nama folder yang menandai anime. Judul bertanda anime dicari ke AniList lebih dulu dan tampil di katalog Anime. Bawaan: anime|donghua|ova'],
+  ['ANILIST_SLEEP_MS', 'Batas ANILIST (bukan Google): jeda antar permintaan supaya tidak melewati ±30 permintaan/menit. Bawaan: 2400.'],
+  ['NOTIFY_EMAIL', 'Alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email.']
+];
+// Kelompok di sheet Config (baris judul kelompok diabaikan saat membaca pengaturan).
+// Google Drive sendiri tidak punya baris batas: kuota Drive API jauh di atas kebutuhan scanner.
+var CONFIG_SECTIONS = [
+  ['Wajib', 'Tanpa ini scanner tidak bisa berjalan.', ['TMDB_KEY', 'DRIVES']],
+  ['Cloudflare (tujuan kirim data)', 'Tiga baris pertama tidak perlu diisi jika SKIP_PUBLISH=true.', ['CF_ACCOUNT_ID', 'CF_KV_NAMESPACE_ID', 'CF_API_TOKEN', 'SKIP_PUBLISH', 'KV_DAILY_LIMIT']],
+  ['Batas Google Apps Script', 'Kuota harian akun Google pribadi. Biarkan kosong untuk nilai bawaan.', ['FETCH_DAILY_LIMIT', 'RUNTIME_DAILY_MS']],
+  ['Sumber metadata (TMDB & AniList)', 'Opsional.', ['TMDB_LANG', 'ANIME_PATTERN', 'ANILIST_SLEEP_MS']],
+  ['Lainnya', 'Opsional.', ['NOTIFY_EMAIL']]
 ];
 var CFG_CACHE = null;
 function cfgReset_() { CFG_CACHE = null; }
@@ -66,16 +75,38 @@ function cfg(k, d) {
   var v = prop_(k);
   return v === '' ? d : v;
 }
-// Membuat sheet Config bila belum ada dan menambahkan baris yang kurang. Tidak pernah menimpa nilai.
+// Membuat sheet Config bila belum ada dan menata ulang barisnya per kelompok (Wajib, Cloudflare, Google, ...).
+// Nilai yang sudah diisi TIDAK pernah dihapus atau diubah; kunci yang tidak dikenal dipindah ke kelompok terakhir.
+function isConfigHeader_(k) { return /^—/.test(String(k)); }
 function ensureConfig_() {
   var sh = sheet_('Config', ['key', 'value', 'keterangan']);
-  var have = {};
-  readAll_(sh, 2).forEach(function (r) { have[String(r[0]).trim()] = true; });
-  var add = CONFIG_ROWS.filter(function (r) { return !have[r[0]]; }).map(function (r) { return [r[0], '', r[1]]; });
-  if (add.length) {
-    var start = Math.max(sh.getLastRow(), 1) + 1;
-    ensureRows_(sh, start + add.length);
-    sh.getRange(start, 1, add.length, 3).setValues(add);
+  var old = readAll_(sh, 3);
+  var val = {}, order = [];
+  old.forEach(function (r) {
+    var k = String(r[0]).trim();
+    if (!k || isConfigHeader_(k)) return;
+    if (!(k in val)) order.push(k);
+    if (r[1] !== '' && r[1] !== null && r[1] !== undefined) val[k] = r[1]; else if (!(k in val)) val[k] = '';
+  });
+  var desc = {};
+  CONFIG_ROWS.forEach(function (r) { desc[r[0]] = r[1]; });
+  var rows = [], known = {};
+  CONFIG_SECTIONS.forEach(function (sec) {
+    rows.push(['— ' + sec[0] + ' —', '', sec[1]]);
+    sec[2].forEach(function (k) { known[k] = 1; rows.push([k, k in val ? val[k] : '', desc[k] || '']); });
+  });
+  var extra = order.filter(function (k) { return !known[k]; });
+  if (extra.length) {
+    rows.push(['— Tidak dikenal —', '', 'Kunci ini tidak dipakai scanner versi sekarang. Boleh dihapus.']);
+    extra.forEach(function (k) { rows.push([k, val[k], '']); });
+  }
+  var same = old.length === rows.length && rows.every(function (r, i) {
+    return String(old[i][0]).trim() === r[0] && String(old[i][1]) === String(r[1]) && String(old[i][2]) === r[2];
+  });
+  if (!same) {
+    ensureRows_(sh, rows.length + 1);
+    if (old.length) sh.getRange(2, 1, old.length, 3).clearContent();
+    sh.getRange(2, 1, rows.length, 3).setValues(rows);
   }
   cfgReset_();
   return sh;
@@ -215,7 +246,15 @@ function tidy(s) {
     .replace(/^[\s\-–]+|[\s\-–(\[]+$/g, '')
     .trim();
 }
-function cutAtJunk(s) { var m = s.match(JUNK); return m ? s.slice(0, m.index) : s; }
+// Potong judul di label kualitas pertama. Label di AWAL judul diabaikan, karena itu bagian judul
+// ("Dual (2022)", "Indo Rat Disaster", "Web Junkie").
+// Hanya label teknis ("1080p", "BluRay x265", "[720p]")? Kata yang juga bisa jadi judul ("Dual", "Indo", "Web") tidak dihitung.
+function onlyJunk_(s) { return !!s && !tidy(String(s).replace(JUNK_G, ' ')) && /\d|rip|ray|remux|hevc|web-?dl/i.test(s); }
+function cutAtJunk(s) {
+  var re = new RegExp(JUNK.source, 'gi'), m;
+  while ((m = re.exec(s))) { if (tidy(s.slice(0, m.index))) return s.slice(0, m.index); }
+  return s;
+}
 function findYear(s) {
   var re = /(?:^|[\s(\[._-])((?:19|20)\d{2})(?=$|[\s)\]._-])/g;
   var m, last = null;
@@ -242,7 +281,7 @@ function nearestTitleFolder(pathParts) {
     var f = pathParts[i].trim();
     if (GENERIC_FOLDER.test(f)) continue;
     // lewati folder yang hanya berisi kualitas/tag, mis. "720p", "1080p BluRay", "[DigitalDrive]"
-    if (!tidy(cutAtJunk(f.replace(/\(((?:19|20)\d{2})\)/, ' ')))) continue;
+    if (!tidy(f.replace(/\(((?:19|20)\d{2})\)/, ' ')) || onlyJunk_(tidy(f))) continue;
     return pathParts[i];
   }
   return null;
@@ -282,15 +321,29 @@ function stripLeadingYear(t) {
 }
 function stripDatePrefix(t) { var d = datePrefix(t); return d ? d.rest : t; }
 
+// rentang episode yang masuk akal: awal < akhir, bukan pasangan tahun ("2019-2020"), maksimal 300 episode
+function rangeOk_(a, b) {
+  var x = Number(a), y = Number(b);
+  if (/^(19|20)\d\d$/.test(a) && /^(19|20)\d\d$/.test(b)) return false;
+  return y > x && y - x <= 300;
+}
+
 function parseName(fileName, pathParts) {
   pathParts = pathParts || [];
   // "_" dianggap spasi (supaya "Judul_S01E01" terbaca), dan nomor urut "01) " di depan dibuang
   var base = stripExt(fileName).replace(/_/g, ' ').replace(/^\s*\d{1,3}\)\s+(?=\S)/, '');
   // tag fansub di depan tanpa kurung: "NoSubs Doraemon", "A3SubStream Noblesse", "Oploverz Psycho-Pass"
   base = base.replace(/^\s*(?:\S*?subs?(?:tream)?|oploverz|onanymous|nsfk|anifansia|animesi(?: com)?)\s+(?=\S)/i, '');
-  var season = null, episode = null, epIndex = -1, animeStyle = false;
+  var season = null, episode = null, epIndex = -1, animeStyle = false, epEnd = null;
   var i, m;
-  for (i = 0; i < EP_PATTERNS.length; i++) {
+  // Satu file berisi beberapa episode: "BKL Balapan Mobil S1 001-025", "Judul 026-051"
+  m = base.match(/\bS(\d{1,2})[ ._-]*(\d{2,4})\s*-\s*(\d{2,4})(?!\d)/i);
+  if (m && rangeOk_(m[2], m[3])) { season = Number(m[1]); episode = Number(m[2]); epEnd = Number(m[3]); epIndex = m.index; }
+  if (episode === null && !/(?:19|20)\d{2}[-. ]\d{2}[-. ]\d{2}/.test(base)) { // bukan tanggal "2020-06-16"
+    m = base.match(/(^|[\s._-])(\d{2,4})\s*-\s*(\d{2,4})(?=$|[\s\[(._])/);
+    if (m && rangeOk_(m[2], m[3]) && (m[2].charAt(0) === '0' || m[2].length >= 3)) { episode = Number(m[2]); epEnd = Number(m[3]); epIndex = m.index + m[1].length; }
+  }
+  for (i = 0; i < EP_PATTERNS.length && episode === null; i++) {
     m = base.match(EP_PATTERNS[i]);
     if (m) { season = Number(m[1]); episode = Number(m[2]); epIndex = m.index; break; }
   }
@@ -320,13 +373,15 @@ function parseName(fileName, pathParts) {
     if (m && /^(19|20)\d\d$/.test(m[1])) m = null; // 4 digit mirip tahun, bukan episode
     // tanpa tag fansub/folder serial: hanya jika jelas episode (rentang "748-749", ≥3 digit, atau berawalan nol)
     if (m && !(fansub || pathHint) && !(m[2] || m[1].length >= 3 || m[1].charAt(0) === '0')) m = null;
-    if (m) { season = null; episode = Number(m[1]); epIndex = m.index; animeStyle = true; }
+    if (m) { season = null; episode = Number(m[1]); epIndex = m.index; animeStyle = true; if (m[2] && rangeOk_(m[1], m[2].slice(1))) epEnd = Number(m[2].slice(1)); }
   }
 
   if (episode !== null) {
     var titleRaw = tidy(cutAtJunk(base.slice(0, epIndex)));
+    if (onlyJunk_(titleRaw)) titleRaw = ''; // "[1080p] S01E01" → pakai folder
     var year = null;
     var fy = findYear(titleRaw);
+    if (fy && fy.index === 0 && /^(?:19|20)\d{2}$/.test(titleRaw)) fy = null; // judul hanya tahun: "1923 S01E01"
     if (fy) { year = fy.year; titleRaw = tidy(titleRaw.slice(0, fy.index)); }
     if (!titleRaw) {
       var folder = nearestTitleFolder(pathParts);
@@ -334,6 +389,7 @@ function parseName(fileName, pathParts) {
         year = year !== null ? year : folderYear(folder);
         titleRaw = tidy(cutAtJunk(folder.replace(/\(((?:19|20)\d{2})\)/, ' ')));
         var fy2 = findYear(titleRaw);
+        if (fy2 && fy2.index === 0 && /^(?:19|20)\d{2}$/.test(titleRaw)) fy2 = null; // folder "1923 [Season 1-2]", "1992 (2024)"
         if (fy2) { year = year !== null ? year : fy2.year; titleRaw = tidy(titleRaw.slice(0, fy2.index)); }
       }
     }
@@ -350,7 +406,9 @@ function parseName(fileName, pathParts) {
     var ts = splitTitleSeason(titleRaw);
     titleRaw = ts.title;
     if (season === null) season = ts.season !== null ? ts.season : (seasonFromPath(pathParts) !== null ? seasonFromPath(pathParts) : 1);
-    return { type: 'series', title: titleRaw, year: year, season: season, episode: episode, anime: animeStyle || fansub };
+    var res = { type: 'series', title: titleRaw, year: year, season: season, episode: episode, anime: animeStyle || fansub };
+    if (epEnd !== null) res.episodeEnd = epEnd;
+    return res;
   }
 
   // Rekaman acara TV bertanggal tanpa nomor episode, mis. "180107 Nogizaka Under Construction 137 SP":
@@ -396,6 +454,7 @@ function parseName(fileName, pathParts) {
   var fy3 = findYear(work);
   if (fy3) { yr = fy3.year; work = work.slice(0, fy3.index); }
   var title = tidy(cutAtJunk(work));
+  if (onlyJunk_(title)) title = ''; // "1080p.mkv" → pakai folder
   // bagian satu acara: "… Day 1", "… Disc 02", "… D3", "… CD1" → satu judul dengan beberapa file ("Part 2" tidak, itu sering film lain)
   var dayless = tidy(title.replace(/\s+(?:day|disc|disk|cd|d)\s?\d{1,2}$/i, ''));
   if (dayless) title = dayless;
@@ -963,7 +1022,7 @@ function stageGroup_(st, ctx) {
     if (hint) g.anime = true;
     g.files++;
     if (String(r[4]) > g.added) g.added = String(r[4]);
-    fileRows.push([r[0], r[6], r[1], r[3], r[4], key, info.season === undefined ? '' : (info.season === null ? '' : info.season), info.episode === undefined ? '' : (info.episode === null ? '' : info.episode)]);
+    fileRows.push([r[0], r[6], r[1], r[3], r[4], key, info.season === undefined ? '' : (info.season === null ? '' : info.season), info.episode === undefined ? '' : (info.episode === null ? '' : info.episode), info.episodeEnd ? info.episodeEnd : '']);
   });
 
   var oldRows = readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length);
@@ -990,7 +1049,9 @@ function stageGroup_(st, ctx) {
   writeAll_(animeSheet, 1, Object.keys(animeKeys).map(function (k) { return [k]; }));
 
   writeAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length, titles);
-  writeAll_(sheet_('Files', FILE_COLS), FILE_COLS.length, fileRows);
+  var filesSh = sheet_('Files', FILE_COLS);
+  filesSh.getRange(1, 1, 1, FILE_COLS.length).setValues([FILE_COLS]); // sheet lama: tambah header episode_end
+  writeAll_(filesSh, FILE_COLS.length, fileRows);
   writeAll_(sheet_('Skipped', ['fileId', 'name', 'path', 'reason']), 4, skipped);
 
   st.stage = 'lookup';
@@ -1305,21 +1366,33 @@ function idOf_(t) {
 }
 function cleanText_(s) { return String(s === undefined || s === null ? '' : s).replace(/[\t\r\n]+/g, ' ').trim(); }
 
+// Katalog di Nuvio ↔ kunci KV (cat:<list>:<halaman>, names:<list>). Harus sama dengan CATALOGS di worker.js.
+var CATALOG_LISTS = [
+  { list: 'movie', type: 'movie', anime: false },
+  { list: 'series', type: 'series', anime: false },
+  { list: 'anime', type: 'series', anime: true },
+  { list: 'animemovie', type: 'movie', anime: true }
+];
 function buildEntries_() {
   var titles = readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length);
   var files = readAll_(sheet_('Files', FILE_COLS), FILE_COLS.length);
   var idByKey = {}, items = {};
+  // anime = cocok ke AniList, atau ditandai anime saat pengelompokan (ANIME_PATTERN / tag fansub)
+  var animeKeys = {};
+  readAll_(sheet_('AnimeKeys', ['key'], true), 1).forEach(function (r) { animeKeys[r[0]] = 1; });
   titles.forEach(function (t) {
     var id = idOf_(t); idByKey[t[T.key]] = id;
     var it = items[id];
     var type = t[T.kind] === 'movie' ? 'movie' : 'series';
+    var anime = (t[T.status] === 'ok' && t[T.src] === 'anilist') || !!animeKeys[t[T.key]];
+    if (it && anime) it.anime = true;
     if (!it) {
       var ok = t[T.status] === 'ok';
       var y = ok ? t[T.year] : t[T.guess_year];
       it = items[id] = {
         id: id, type: type, name: ok && t[T.name] ? String(t[T.name]) : String(t[T.guess_title]),
         year: y ? Number(y) : null, poster: ok ? String(t[T.poster] || '') : '', bg: ok ? String(t[T.backdrop] || '') : '',
-        overview: ok ? String(t[T.overview] || '') : '', added: '', f: []
+        overview: ok ? String(t[T.overview] || '') : '', added: '', f: [], anime: anime
       };
     }
   });
@@ -1329,7 +1402,9 @@ function buildEntries_() {
     var added = String(f[4]);
     if (added > it.added) it.added = added;
     var season = f[6] === '' ? null : Number(f[6]), ep = f[7] === '' ? null : Number(f[7]);
-    it.f.push([String(f[0]), String(f[1]), String(f[2]), Number(f[3]) || 0, season, ep]);
+    var fr = [String(f[0]), String(f[1]), String(f[2]), Number(f[3]) || 0, season, ep];
+    if (f[8] !== '' && f[8] !== undefined && f[8] !== null) fr.push(Number(f[8])); // akhir rentang: file berisi beberapa episode
+    it.f.push(fr);
   });
   var ids = Object.keys(items).filter(function (id) { return items[id].f.length; }).sort();
   var entries = {};
@@ -1342,8 +1417,10 @@ function buildEntries_() {
   });
   Object.keys(buckets).forEach(function (k) { entries[k] = JSON.stringify(buckets[k]); });
 
-  ['movie', 'series'].forEach(function (type) {
-    var list = ids.map(function (id) { return items[id]; }).filter(function (it) { return it.type === type; });
+  // Daftar katalog (lihat CATALOG_LISTS): film & serial non-anime, lalu serial anime dan film anime.
+  CATALOG_LISTS.forEach(function (cl) {
+    var type = cl.type, listName = cl.list;
+    var list = ids.map(function (id) { return items[id]; }).filter(function (it) { return it.type === type && !!it.anime === cl.anime; });
     list.sort(function (a, b) { return a.added < b.added ? 1 : a.added > b.added ? -1 : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
     for (var pg = 0; pg * PAGE_SIZE < list.length; pg++) {
       var metas = list.slice(pg * PAGE_SIZE, (pg + 1) * PAGE_SIZE).map(function (it) {
@@ -1352,14 +1429,14 @@ function buildEntries_() {
         if (it.year) m.releaseInfo = String(it.year);
         return m;
       });
-      entries['cat:' + type + ':' + pg] = JSON.stringify(metas);
+      entries['cat:' + listName + ':' + pg] = JSON.stringify(metas);
     }
     var lines = list.map(function (it) {
       return [cleanText_(it.name).toLowerCase(), it.id, cleanText_(it.name), it.year || '', it.poster].join('\t');
     });
-    entries['names:' + type] = lines.length ? lines.join('\n') : '-';
+    entries['names:' + listName] = lines.length ? lines.join('\n') : '-';
   });
-  return { entries: entries, counts: { titles: ids.length, files: files.length, movies: ids.filter(function (i) { return items[i].type === 'movie'; }).length, series: ids.filter(function (i) { return items[i].type === 'series'; }).length, unmatched: titles.filter(function (t) { return t[T.status] === 'unmatched'; }).length } };
+  return { entries: entries, counts: { titles: ids.length, files: files.length, movies: ids.filter(function (i) { return items[i].type === 'movie'; }).length, series: ids.filter(function (i) { return items[i].type === 'series'; }).length, anime: ids.filter(function (i) { return items[i].anime; }).length, unmatched: titles.filter(function (t) { return t[T.status] === 'unmatched'; }).length } };
 }
 
 function kvBulk_(pairs) {
@@ -1450,9 +1527,9 @@ function writeStatus_(msg) {
       ['Judul / file', (st.titles || 0) + ' / ' + (st.files || 0)],
       ['Belum dicocokkan', st.pending === undefined ? '-' : st.pending],
       ['File dilewati (lihat sheet Skipped)', st.skipped || 0],
-      ['UrlFetch 24 jam terakhir', fetchUsed_() + ' / ' + fetchLimit_() + (Date.now() < fetchPausedUntil_() ? ' (jeda sampai ' + new Date(fetchPausedUntil_()).toISOString() + ')' : '')],
-      ['Tulis KV hari ini', counter_('KVW_DAY') + ' / ' + kvLimit_()],
-      ['Waktu trigger hari ini (menit)', Math.round(counter_('RUN_DAY') / 60000) + ' / ' + Math.round(runtimeLimit_() / 60000)],
+      ['Google: UrlFetch 24 jam terakhir', fetchUsed_() + ' / ' + fetchLimit_() + (Date.now() < fetchPausedUntil_() ? ' (jeda sampai ' + new Date(fetchPausedUntil_()).toISOString() + ')' : '')],
+      ['Cloudflare: tulis KV hari ini', counter_('KVW_DAY') + ' / ' + kvLimit_()],
+      ['Google: waktu trigger hari ini (menit)', Math.round(counter_('RUN_DAY') / 60000) + ' / ' + Math.round(runtimeLimit_() / 60000)],
       ['Error terakhir', st.lastError || '-']
     ];
     ensureRows_(sh, rows.length + 1);

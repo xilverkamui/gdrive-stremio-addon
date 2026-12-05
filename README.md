@@ -68,20 +68,23 @@ Simpan tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`.
 2. **Extensions → Apps Script**. Hapus isi `Code.gs`, tempel isi `apps-script/Code.gs`. (Template tidak membawa kode, jadi langkah ini tetap perlu.)
 3. **Project Settings** → centang *Show "appsscript.json" manifest file* → buka file itu di editor → ganti isinya dengan `apps-script/appsscript.json`. (Ini mengaktifkan layanan Drive API v3 dan zona waktu UTC.)
 4. Kembali ke Sheet, muat ulang halaman. Muncul menu **Drive Addon** dan sheet **Config** (jika belum ada).
-5. Isi kolom **value** (kuning) di sheet `Config`:
+5. Isi kolom **value** (kuning) di sheet `Config`. Barisnya dikelompokkan; baris berawalan `—` hanya judul kelompok:
 
-| key | Isi |
-|---|---|
-| `TMDB_KEY` | **Wajib.** API key dari https://www.themoviedb.org/settings/api (gratis) |
-| `DRIVES` | **Wajib.** `Film=0ABcdef..., Serial=0AXyz...`. Format `label=ID`. **ID Shared Drive wajib benar** (ada di URL saat membuka drive: `drive.google.com/drive/folders/<ID>`). Label hanya nama tampilan |
-| `NOTIFY_EMAIL` | (opsional) alamat email. Scanner mengirim satu email saat scan selesai atau berhenti karena error beruntun. Kosong = tanpa email. Membutuhkan izin kirim email saat otorisasi |
-| `SKIP_PUBLISH` | (opsional) isi `true` untuk berhenti di Google Sheet saja, tanpa Cloudflare. Pakai menu "Kirim ke Cloudflare sekarang" setelah dikosongkan |
-| `CF_ACCOUNT_ID` | dari langkah 2.6 (tidak perlu jika `SKIP_PUBLISH=true`) |
-| `CF_KV_NAMESPACE_ID` | dari langkah 2.1 (idem) |
-| `CF_API_TOKEN` | dari langkah 2.6 (idem) |
-| `ANIME_PATTERN` | (opsional) default `anime\|donghua\|ova`. Nama drive/folder yang cocok dianggap anime → dicari ke AniList lebih dulu |
-| `TMDB_LANG` | (opsional) default `en-US`, mis. `id-ID` |
-| `FETCH_DAILY_LIMIT`, `KV_DAILY_LIMIT`, `RUNTIME_DAILY_MS`, `ANILIST_SLEEP_MS` | (opsional) batas harian dan jeda. Biarkan kosong untuk nilai bawaan. `FETCH_DAILY_LIMIT` dihitung untuk 24 jam terakhir (bergulir), sama seperti cara Google menghitung kuota UrlFetch |
+| Kelompok | key | Isi |
+|---|---|---|
+| Wajib | `TMDB_KEY` | API key dari https://www.themoviedb.org/settings/api (gratis) |
+| Wajib | `DRIVES` | `Film=0ABcdef..., Serial=0AXyz...`. Format `label=ID`. **ID Shared Drive wajib benar** (ada di URL saat membuka drive: `drive.google.com/drive/folders/<ID>`). Label hanya nama tampilan |
+| Cloudflare | `CF_ACCOUNT_ID`, `CF_KV_NAMESPACE_ID`, `CF_API_TOKEN` | dari langkah 2.1 dan 2.6 (tidak perlu jika `SKIP_PUBLISH=true`) |
+| Cloudflare | `SKIP_PUBLISH` | isi `true` untuk berhenti di Google Sheet saja. Pakai menu "Kirim ke Cloudflare sekarang" setelah dikosongkan |
+| Cloudflare | `KV_DAILY_LIMIT` | batas **Cloudflare** Workers KV: paket Free 1.000 tulis/hari (reset 00:00 UTC). Bawaan 900 |
+| Batas Google Apps Script | `FETCH_DAILY_LIMIT` | kuota **Google Apps Script** "URL Fetch calls": 20.000 per 24 jam bergulir untuk akun pribadi. Dipakai TMDB, AniList, dan kirim ke Cloudflare; baca daftar Google Drive ikut dihitung sebagai pengaman. Bawaan 18000 |
+| Batas Google Apps Script | `RUNTIME_DAILY_MS` | kuota **Google Apps Script** "Triggers total runtime": 90 menit/hari. Bawaan 80 menit (4800000 ms) |
+| Sumber metadata | `TMDB_LANG` | default `en-US`, mis. `id-ID` |
+| Sumber metadata | `ANIME_PATTERN` | default `anime\|donghua\|ova`. Kata (regex) pada label drive di `DRIVES` atau nama folder mana pun di path file. Judul yang cocok ditandai anime: dicari ke AniList lebih dulu dan tampil di katalog **Drive • Anime** / **Drive • Film Anime**. Contoh: `anime\|donghua\|ova\|kartun jepang` |
+| Sumber metadata | `ANILIST_SLEEP_MS` | batas **AniList** (bukan Google): jeda antar permintaan supaya tidak melewati ±30 permintaan/menit. Bawaan 2400 |
+| Lainnya | `NOTIFY_EMAIL` | alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email |
+
+   Google Drive tidak punya baris batas: kuota Drive API jauh di atas kebutuhan scanner. Saat scanner dibuka, sheet `Config` versi lama otomatis ditata ulang ke kelompok di atas; nilai yang sudah diisi tidak berubah, dan kunci yang tidak dikenal dipindah ke kelompok "Tidak dikenal".
 
    Kolom `value` yang kosong berarti: pakai Script Properties dengan nama yang sama (jika Anda dulu mengisinya di sana), lalu nilai bawaan. Status scan dan penghitung kuota harian tetap disimpan di Script Properties dan bukan bagian dari `Config`.
 
@@ -129,7 +132,7 @@ Nuvio → **Settings → Addons → Add Addon** → tempel:
 https://<nama-worker>.<akun>.workers.dev/<SECRET>/manifest.json
 ```
 
-Akun Nuvio menyinkronkan addon antara HP dan Android TV. Katalog **Drive • Film** dan **Drive • Serial & Anime** muncul di Home dan hasil pencarian.
+Akun Nuvio menyinkronkan addon antara HP dan Android TV. Katalog **Drive • Film**, **Drive • Serial**, **Drive • Anime**, dan **Drive • Film Anime** muncul di Home dan hasil pencarian. Judul masuk katalog anime jika cocok ke AniList atau ditandai anime saat pengelompokan (`ANIME_PATTERN` atau tag fansub `[...]` di depan nama file); judul anime tidak muncul lagi di Film/Serial.
 
 ## Mengoreksi judul yang salah / anime tak ditemukan
 

@@ -38,7 +38,7 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.equal(fr.n, "Frieren: Beyond Journey's End");
   assert.deepEqual(fr.f.map((f) => f[5]), [5, 6]);
   assert.ok(env.kv['names:movie'].includes('inception\tgd_tmdbmovie_27205\tInception\t2010'));
-  assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series):\d+|names:(movie|series)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
+  assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series|anime|animemovie):\d+|names:(movie|series|anime|animemovie)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
   console.log(`scan penuh OK (${runs} eksekusi, ${env.log.kvWrites} tulis KV, ${env.log.tmdb} TMDB, ${env.log.anilist} AniList)`);
 
   // ---------- 2. scan ulang tanpa perubahan ----------
@@ -182,6 +182,21 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.equal(s.cfg('TMDB_LANG', 'en-US'), 'en-US', 'bawaan');
   // penghitung kuota tidak ikut menulis ke Config
   assert.ok(!cfgSheet.data.some((r) => r && /FETCH_DAY|STATE|RUN_DAY/.test(r[0])));
+  // kelompok: Wajib, Cloudflare, Google, ... dan baris judul kelompok tidak dibaca sebagai pengaturan
+  const order = cfgSheet.data.slice(1).filter((r) => r && r[0]).map((r) => r[0]);
+  assert.equal(order[0], '— Wajib —');
+  assert.ok(order.indexOf('— Cloudflare (tujuan kirim data) —') < order.indexOf('KV_DAILY_LIMIT'));
+  assert.ok(order.indexOf('— Batas Google Apps Script —') < order.indexOf('FETCH_DAILY_LIMIT'));
+  assert.equal(s.cfg('— Wajib —', 'x'), 'x');
+  // sheet versi lama (urutan lama + kunci tak dikenal) ditata ulang tanpa kehilangan nilai
+  cfgSheet.data = [['key', 'value', 'keterangan'], ['FETCH_DAILY_LIMIT', 5000, 'lama'], ['TMDB_KEY', 'k', 'lama'], ['OLD_THING', 'abc', ''], ['DRIVES', 'Film=DF', 'lama']];
+  s.ensureConfig_();
+  const after = Object.fromEntries(cfgSheet.data.slice(1).filter((r) => r && r[0]).map((r) => [r[0], r[1]]));
+  assert.equal(after.FETCH_DAILY_LIMIT, 5000); assert.equal(after.TMDB_KEY, 'k'); assert.equal(after.DRIVES, 'Film=DF'); assert.equal(after.OLD_THING, 'abc');
+  assert.ok('— Tidak dikenal —' in after);
+  assert.equal(s.cfg('FETCH_DAILY_LIMIT', 1), '5000');
+  const n1 = cfgSheet.data.filter((r) => r && r[0]).length; s.ensureConfig_();
+  assert.equal(cfgSheet.data.filter((r) => r && r[0]).length, n1, 'stabil');
   console.log('Config sheet OK');
 }
 
