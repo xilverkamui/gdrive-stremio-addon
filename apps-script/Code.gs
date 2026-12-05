@@ -256,6 +256,19 @@ function splitTitleSeason(title) {
   return { title: t, season: n };
 }
 
+// Tanggal tayang di awal nama episode, mis. "081001 AKBINGO!" (YYMMDD) atau "20081001 Show" (YYYYMMDD).
+// Dibuang dari judul serial supaya semua episode masuk satu judul.
+function stripDatePrefix(t) {
+  var m = String(t).match(/^(\d{6}|\d{8})[\s._-]+(?=\S)/);
+  if (!m) return t;
+  var d = m[1], mm, dd;
+  if (d.length === 8) { if (!/^(19|20)/.test(d)) return t; mm = Number(d.slice(4, 6)); dd = Number(d.slice(6, 8)); }
+  else { mm = Number(d.slice(2, 4)); dd = Number(d.slice(4, 6)); }
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return t;
+  var rest = tidy(t.slice(m[0].length));
+  return rest || t;
+}
+
 function parseName(fileName, pathParts) {
   pathParts = pathParts || [];
   var base = stripExt(fileName);
@@ -272,6 +285,12 @@ function parseName(fileName, pathParts) {
     var s = seasonFromPath(pathParts);
     if (m && s !== null) { season = s; episode = Number(m[1]); epIndex = m.index; }
     else if (m && fansub) { season = null; episode = Number(m[1]); epIndex = m.index; animeStyle = true; }
+  }
+  if (episode === null) {
+    // "Show ep01", "Show Ep.5", "Show Episode 12" tanpa folder Season: episode jika namanya tidak memuat tahun
+    // (supaya "Star Wars Episode 1 ... (1999)" tetap film)
+    m = base.match(/\b(?:episode|ep)[ ._-]*(\d{1,3})\b/i);
+    if (m && (pathHint || !findYear(base))) { season = seasonFromPath(pathParts); episode = Number(m[1]); epIndex = m.index; }
   }
   if (episode === null && (fansub || pathHint)) {
     m = base.match(ANIME_DASH_EP);
@@ -293,6 +312,7 @@ function parseName(fileName, pathParts) {
         if (fy2) { year = year !== null ? year : fy2.year; titleRaw = tidy(titleRaw.slice(0, fy2.index)); }
       }
     }
+    titleRaw = stripDatePrefix(titleRaw);
     if (!titleRaw) return { type: 'unknown', reason: 'judul serial tidak ditemukan' };
     var ts = splitTitleSeason(titleRaw);
     titleRaw = ts.title;

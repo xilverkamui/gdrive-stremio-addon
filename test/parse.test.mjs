@@ -29,6 +29,12 @@ const cases = [
   ['[DigitalDrive] - 03 [720p].mkv', ['Anime Series [DigitalDrive]', 'Mairimashita! Iruma-kun (2019) [DigitalDrive]', 'Season 2', '720p'], { type: 'series', title: 'Mairimashita! Iruma-kun', season: 2, episode: 3 }],
   ['E16 - The Name of This Feeling.mkv', ['Anime Series [DigitalDrive]', 'Mairimashita! Iruma-kun (2019) [DigitalDrive]', 'Season 2', '720p'], { type: 'series', title: 'Mairimashita! Iruma-kun', year: 2019, season: 2, episode: 16 }],
   ['movie.mkv', ['Film', 'Parasite (2019)', '2160p'], { type: 'movie', title: 'Parasite', year: 2019 }],
+  // "ep01" tanpa folder Season + tanggal tayang di awal nama
+  ['081001 AKBINGO! ep01.mp4', [], { type: 'series', title: 'AKBINGO!', season: 1, episode: 1 }],
+  ['081231 AKBINGO! ep14.avi', ['Variety'], { type: 'series', title: 'AKBINGO!', season: 1, episode: 14 }],
+  ['20081001 Some Variety Ep.3.mkv', [], { type: 'series', title: 'Some Variety', episode: 3 }],
+  ['Doraemon Episode 12.mkv', [], { type: 'series', title: 'Doraemon', episode: 12 }],
+  ['123456 Show ep02.mkv', [], { type: 'series', title: '123456 Show' }], // bukan tanggal valid → tidak dibuang
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
   ['Spider-Man - 2 (2004).mkv', ['Movies'], { type: 'movie' }],
