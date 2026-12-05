@@ -65,6 +65,28 @@ const cases = [
   ['01) Strike Witches Operation Victory Arrow 02.mkv', [], { type: 'movie', title: 'Strike Witches Operation Victory Arrow 02' }],
   ['Accel World Infinite Burst BD 360p.mp4', [], { type: 'movie', title: 'Accel World Infinite Burst' }],
   ["A Nightmare on Elm Street 2 - Freddy's Revenge.mkv", ['Movies'], { type: 'movie' }],
+  // dari analisa sheet Titles
+  ['13 Reasons Why S04E04nior Camping Trip 720pWEBRip.mkv', [], { type: 'series', title: '13 Reasons Why', season: 4, episode: 4 }],
+  ['Nogizaka46 4th Gen Drama Samu no Koto Eps 1 Subtitle Indonesia.mp4', [], { type: 'series', title: 'Nogizaka46 4th Gen Drama Samu no Koto', episode: 1 }],
+  ['Aharen-san wa Hakarenai (2022) EP 12 END.mkv', [], { type: 'series', title: 'Aharen-san wa Hakarenai', year: 2022, episode: 12 }],
+  ['NS 720 Epi 101 102.mp4', [], { type: 'series', title: 'NS', episode: 101 }],
+  ['Nonbyri OVA.mkv', [], { type: 'series', title: 'Nonbyri', season: 0, episode: 1 }],
+  ['NonbyriS2 OVA.mkv', [], { type: 'series', title: 'Nonbyri', season: 0, episode: 1 }],
+  ['Oreimo SP01.mkv', [], { type: 'series', title: 'Oreimo', season: 0, episode: 1 }],
+  ['Oregairu S02 OVA.mkv', [], { type: 'series', title: 'Oregairu', season: 0 }],
+  ['1 Litre of Tears Special.mkv', [], { type: 'series', title: '1 Litre of Tears', season: 0, episode: 1 }],
+  ['OVA 02 - Sagiri Izumi s First Kiss.mkv', ['Anime', 'Eromanga Sensei'], { type: 'series', title: 'Eromanga Sensei', season: 0, episode: 2 }],
+  ['OP.mkv', ['Anime', 'Nyaruko'], { type: 'series', title: 'Nyaruko', season: 0, episode: 101 }],
+  ['NCED 02.mkv', ['Anime', 'Nyaruko', 'Extras'], { type: 'series', title: 'Nyaruko', season: 0, episode: 202 }],
+  ['Special Forces.mkv', ['Movies'], { type: 'movie', title: 'Special Forces' }],
+  ['2021-05-10 01.mp4', ['Variety', 'Nogizaka Skits'], { type: 'series', title: 'Nogizaka Skits', season: 1, episode: 1 }],
+  ['2021-10-11 S2 01.mp4', ['Variety', 'Nogizaka Skits'], { type: 'series', title: 'Nogizaka Skits', season: 2, episode: 1 }],
+  ['Nogizaka46 7th Anniversary D1.mp4', [], { type: 'movie', title: 'Nogizaka46 7th Anniversary' }],
+  ['Nogizaka46 6th YEAR BIRTHDAY LIVE Meiji Jingu Disc 02.mp4', [], { type: 'movie', title: 'Nogizaka46 6th YEAR BIRTHDAY LIVE Meiji Jingu' }],
+  ['Ajin Part 2 Shoudou.mkv', [], { type: 'movie', title: 'Ajin Part 2 Shoudou' }],
+  ['NoSubs Doraemon Movie (2017).mkv', [], { type: 'movie', title: 'Doraemon Movie', year: 2017 }],
+  ['A3SubStream_Noblesse_The_Beginning_of_Destruction_480p_Kusonime.mkv', [], { type: 'movie', title: 'Noblesse The Beginning of Destruction' }],
+  ['Oploverz Psycho-Pass Movie HD Kusonime.mkv', [], { type: 'movie', title: 'Psycho-Pass Movie HD' }],
   ['172 Days (2023).mkv', ['Movies'], { type: 'movie', title: '172 Days', year: 2023 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
@@ -118,6 +140,30 @@ console.log(`parse: ${ok}/${cases.length} OK`);
   const akb = mk(['AKB48 01 72.mp4', 'AKB48 02 72.mp4', 'AKB48 03 72.mp4'], 'fAkb', []);
   const sw = mk(['01) Strike Witches Operation Victory Arrow 01.mkv', '02) Strike Witches Operation Victory Arrow 02.mkv', '03) Strike Witches Operation Victory Arrow 03.mkv'], 'fSw', ['Anime']);
   const elm = mk(["A Nightmare on Elm Street 2 - Freddy's Revenge.mkv", 'A Nightmare on Elm Street 3 - Dream Warriors.mkv', 'A Nightmare on Elm Street 4 - The Dream Master.mkv', 'A Nightmare on Elm Street 5 - The Dream Child.mkv', 'A Nightmare on Elm Street 6 - Something.mkv'], 'fElm', ['Movies']);
+  const opm = mk(['One Punch Man S2 [BD] 01 2.mkv', 'One Punch Man S2 [BD] 02 2.mkv', 'One Punch Man S2 [BD] 03 2.mkv', 'One Punch Man S2 [BD] 12 END.mkv'].map((n) => n.replace(/\[BD\]/, 'BD')), 'fOpm', ['Anime']);
+  const ogbis = mk(['OGBIS--01 MK.mkv', 'OGBIS--02 MK.mkv', 'OGBIS--03 MK.mkv', 'OGBIS--12 END MK.mkv'], 'fOg', ['Anime']);
+  const nonS2 = mk(['NonbyriS2--01.mkv', 'NonbyriS2--02.mkv', 'NonbyriS2--12 END.mkv'], 'fNb', ['Anime']);
+  const nyS2 = mk(['NY S2--01.mkv', 'NY S2--02 (1).mkv', 'NY S2--03.mkv', 'NY S2--13 END.mkv'], 'fNy', ['Anime']);
+  const owari = mk(['Owarigatari--01 Bagian01.mkv', 'Owarigatari--01 Bagian02.mkv', 'Owarigatari--02.mkv', 'Owarigatari--12 END.mkv'], 'fOw', ['Anime']);
+  const ns = mk(['NS 057 058.mp4', 'NS 064 065.mp4', 'NS 068 069.mp4'], 'fNs', ['Anime']);
+  detectNumberedEpisodes([...opm, ...ogbis, ...nonS2, ...nyS2, ...owari, ...ns]);
+  assert.deepEqual(opm.map((x) => [x.info.type, x.info.title, x.info.season, x.info.episode]), [['series', 'One Punch Man', 2, 1], ['series', 'One Punch Man', 2, 2], ['series', 'One Punch Man', 2, 3], ['series', 'One Punch Man', 2, 12]]);
+  assert.deepEqual(ogbis.map((x) => [x.info.title, x.info.episode]), [['OGBIS', 1], ['OGBIS', 2], ['OGBIS', 3], ['OGBIS', 12]]);
+  assert.deepEqual(nonS2.map((x) => [x.info.title, x.info.season, x.info.episode]), [['Nonbyri', 2, 1], ['Nonbyri', 2, 2], ['Nonbyri', 2, 12]]);
+  assert.deepEqual(nyS2.map((x) => [x.info.title, x.info.season, x.info.episode]), [['NY', 2, 1], ['NY', 2, 2], ['NY', 2, 3], ['NY', 2, 13]]);
+  assert.deepEqual(owari.map((x) => [x.info.title, x.info.episode]), [['Owarigatari', 1], ['Owarigatari', 1], ['Owarigatari', 2], ['Owarigatari', 12]]);
+  assert.deepEqual(ns.map((x) => [x.info.title, x.info.episode]), [['NS', 57], ['NS', 64], ['NS', 68]]);
+  // koleksi berkode di folder judul
+  const mv = mk(['01a Nogizaka no Uta.mp4', '01b Aitakatta Kamoshirenai.mp4', '01c Ushinaitakunai Kara.mp4', '02a Guuzen wo Iiwake ni Shite.mp4', '02b Mizutama Moyou.mp4', '10a Korogatta Kane wo Narase.mp4'], 'fMv', ['Music', 'Nogizaka46 Type-B Videos']);
+  const keya = mk(['1-1 Silent Majority.mp4', '1-2 Yamanotesen.mp4', '1-3 Shibuyagawa.mp4', '2-1 Sekai ni wa Ai Shika Nai.mp4', '2-2 Shibuya kara PARCO ga Kieta Hi.mp4'], 'fKy', ['Music', 'Keyakizaka46 Singles']);
+  const akbS = mk(['1st 1 Aitakatta.mp4', '1st 2 Making of Aitakatta.mp4', '2nd 1 Seifuku ga Jama wo Suru.mp4', '10th 1 Oogoe Diamond.mp4', '10th 2 Oogoe Diamond Making of.mp4'], 'fAs', ['Music', 'AKB48 Singles']);
+  const movies1st = mk(['1st Kiss (2025).mkv', '2nd Chance (2020).mkv', '3rd Rock (2000).mkv', '4th Man (1983).mkv', '5th Wave (2016).mkv'], 'fMo', ['Movies']);
+  detectNumberedEpisodes([...mv, ...keya, ...akbS, ...movies1st]);
+  assert.deepEqual(mv.map((x) => [x.info.type, x.info.title, x.info.episode]), [['series', 'Nogizaka46 Type-B Videos', 1], ['series', 'Nogizaka46 Type-B Videos', 2], ['series', 'Nogizaka46 Type-B Videos', 3], ['series', 'Nogizaka46 Type-B Videos', 4], ['series', 'Nogizaka46 Type-B Videos', 5], ['series', 'Nogizaka46 Type-B Videos', 6]]);
+  assert.deepEqual(keya.map((x) => x.info.episode), [1, 2, 3, 4, 5]);
+  keya.forEach((x) => assert.equal(x.info.title, 'Keyakizaka46 Singles'));
+  assert.deepEqual(akbS.map((x) => [x.info.title, x.info.episode]), [['AKB48 Singles', 1], ['AKB48 Singles', 2], ['AKB48 Singles', 3], ['AKB48 Singles', 4], ['AKB48 Singles', 5]]);
+  movies1st.forEach((x) => assert.equal(x.info.type, 'movie', 'folder Movies → tetap film'));
   detectNumberedEpisodes([...akane, ...akb, ...sw, ...elm]);
   assert.deepEqual(akane.map((x) => [x.info.type, x.info.title, x.info.episode]), [['series', 'Akaneiro Saka', 1], ['series', 'Akaneiro Saka', 2], ['series', 'Akaneiro Saka', 3], ['series', 'Akaneiro Saka', 12]]);
   assert.deepEqual(akb.map((x) => [x.info.title, x.info.episode]), [['AKB48', 1], ['AKB48', 2], ['AKB48', 3]]);
@@ -155,5 +201,9 @@ console.log(`parse: ${ok}/${cases.length} OK`);
   assert.equal(items[2].info.year, 2019);
   assert.equal(items[4].info.year, null, 'beberapa tahun → tidak diisi');
   assert.equal(items[7].info.year, null, 'Part 2 adalah judul lain');
+  // apostrof: "Ocean's Eight" dan "Oceans Eight (2018)" judul yang sama
+  const oc = [mk("Ocean's Eight.mkv"), mk('Oceans Eight (2018).mkv')];
+  fillMissingYears(oc);
+  assert.equal(oc[0].info.year, 2018);
   console.log('isi tahun yang hilang: OK');
 }

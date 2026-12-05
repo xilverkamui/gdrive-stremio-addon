@@ -189,10 +189,11 @@ function bucketKey(id) {
 // ---------------------------------------------------------------------
 // 1. PARSER nama file → { type, title, year, season, episode }
 // ---------------------------------------------------------------------
-var JUNK = /\b(240p|360p|bd|480p|576p|720p|1080p|1080i|2160p|4k|uhd|hdr10?|dv|bluray|blu-ray|bdrip|brrip|webrip|web-dl|webdl|web|hdrip|hdtv|dvdrip|dvd|remux|x264|x265|h264|h265|hevc|avc|10bit|8bit|aac|ac3|eac3|dd5|ddp5|dts|atmos|truehd|flac|amzn|nf|dsnp|hmax|repack|proper|extended|unrated|internal|multi|dual|sub|subs|indo|esub|hc)\b/i;
+var JUNK = /\b(240p|360p|bd|480p|576p|720p|1080p|1080i|2160p|4k|uhd|hdr10?|dv|bluray|blu-ray|bdrip|brrip|webrip|web-dl|webdl|web|hdrip|hdtv|dvdrip|dvd|remux|x264|x265|h264|h265|hevc|avc|10bit|8bit|aac|ac3|eac3|dd5|ddp5|dts|atmos|truehd|flac|amzn|nf|dsnp|hmax|repack|proper|extended|unrated|internal|multi|dual|sub|subs|indo|esub|hc|kusonime|animesave|pahe|samehadaku|meownime|oploverz)\b/i;
+var JUNK_G = new RegExp(JUNK.source, 'gi');
 var GENERIC_FOLDER = /^(movies?|films?|series|tv|tv shows?|shows?|serial|drama|anime|cartoons?|kartun|kids|new|baru|download|downloads|video|videos|complete|season[ ._-]*\d+|s\d{1,2}|specials?|extras?|subs?|subtitles?|sample)$/i;
 var EP_PATTERNS = [
-  /\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?E?\d{1,3})?\b/i,
+  /\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?E?\d{1,3})?(?!\d)/i, // (?!\d): "S04E04nior" juga terbaca
   /\b(\d{1,2})x(\d{2,3})\b/i,
   /\bseason[ ._-]*(\d{1,2})[ ._-]*(?:episode|ep|e)[ ._-]*(\d{1,3})\b/i
 ];
@@ -248,6 +249,9 @@ function nearestTitleFolder(pathParts) {
 }
 // Ambil penanda musim dari judul. Mengembalikan { title, season } (title sudah tanpa penanda).
 function splitTitleSeason(title) {
+  // "NonbyriS2", "OregairuS2": huruf kecil lalu S+angka di akhir, menempel
+  var cm = String(title).match(/^(.*[a-z])S(\d{1,2})$/);
+  if (cm && tidy(cm[1])) return { title: tidy(cm[1]), season: Number(cm[2]) };
   var m = title.match(TITLE_SEASON);
   if (!m) return { title: title, season: null };
   var n = Number(m[1] || m[2] || m[3]);
@@ -274,6 +278,8 @@ function parseName(fileName, pathParts) {
   pathParts = pathParts || [];
   // "_" dianggap spasi (supaya "Judul_S01E01" terbaca), dan nomor urut "01) " di depan dibuang
   var base = stripExt(fileName).replace(/_/g, ' ').replace(/^\s*\d{1,3}\)\s+(?=\S)/, '');
+  // tag fansub di depan tanpa kurung: "NoSubs Doraemon", "A3SubStream Noblesse", "Oploverz Psycho-Pass"
+  base = base.replace(/^\s*(?:\S*?subs?(?:tream)?|oploverz|onanymous|nsfk)\s+(?=\S)/i, '');
   var season = null, episode = null, epIndex = -1, animeStyle = false;
   var i, m;
   for (i = 0; i < EP_PATTERNS.length; i++) {
@@ -293,10 +299,11 @@ function parseName(fileName, pathParts) {
     //  - bentuk rapat "E01", "ep01", "Ep.05" (≥2 digit) → selalu episode, walau ada tahun/tanggal di nama
     //  - bentuk longgar "Ep 5", "Episode 12", "E 3" → episode hanya jika nama tidak memuat tahun
     //    (supaya "Star Wars Episode 1 ... (1999)" tetap film)
-    m = base.match(/\b(?:eps|ep|e)\.?(\d{2,4})[a-d]?\b/i);
+    m = base.match(/\b(?:epi|eps|ep|e)\.?(\d{2,4})[a-d]?\b/i);
     if (!m) {
-      m = base.match(/\b(?:episode|eps|ep|e)[ ._-]*(\d{1,4})\b/i);
-      if (m && !(pathHint || !findYear(base))) m = null;
+      // "Ep 12", "Eps 3", "Epi 101" boleh walau ada tahun; "Episode 1" / "E 1" hanya jika tanpa tahun
+      var lm = base.match(/\b(episode|epi|eps|ep|e)[ ._-]*(\d{1,4})\b/i);
+      if (lm && (/^(epi|eps|ep)$/i.test(lm[1]) || pathHint || !findYear(base))) m = [lm[0], lm[2]], m.index = lm.index;
     }
     if (m) { season = seasonFromPath(pathParts); episode = Number(m[1]); epIndex = m.index; }
   }
@@ -320,7 +327,7 @@ function parseName(fileName, pathParts) {
         if (fy2) { year = year !== null ? year : fy2.year; titleRaw = tidy(titleRaw.slice(0, fy2.index)); }
       }
     }
-    titleRaw = stripDatePrefix(titleRaw);
+    titleRaw = tidy(stripDatePrefix(titleRaw).replace(/\s+(?:480|576|720|1080|2160)$/, ''));
     if (!titleRaw) return { type: 'unknown', reason: 'judul serial tidak ditemukan' };
     var ts = splitTitleSeason(titleRaw);
     titleRaw = ts.title;
@@ -332,6 +339,14 @@ function parseName(fileName, pathParts) {
   // serial = nama acara (dipotong sebelum nomor 2–4 digit, " - ", atau "("), season = tahun, episode = MMDD.
   var dp = datePrefix(tidy(base));
   if (dp) {
+    // "2021 05 10 01", "2021 10 11 S2 01": setelah tanggal hanya nomor → serial bernama folder
+    var dm = dp.rest.match(/^(?:s(\d{1,2})\s+)?(\d{1,4})(?:\s+end)?$/i);
+    var dfold = dm ? nearestTitleFolder(pathParts) : null;
+    if (dm && dfold) {
+      var dshow = splitTitleSeason(tidy(cutAtJunk(dfold.replace(/\(((?:19|20)\d{2})\)/, ' '))));
+      var dsp = seasonFromPath(pathParts);
+      if (dshow.title) return { type: 'series', title: dshow.title, year: null, season: dm[1] ? Number(dm[1]) : (dshow.season !== null ? dshow.season : (dsp !== null ? dsp : 1)), episode: Number(dm[2]), anime: fansub };
+    }
     var show = tidy(cutAtJunk(dp.rest));
     var cut = show.search(/\s\d{2,4}\b|\s*#\d|\s-\s|\s*\(|\s(?:day|part|pt)\s*\d/i);
     if (cut > 0) show = tidy(show.slice(0, cut));
@@ -340,13 +355,32 @@ function parseName(fileName, pathParts) {
   }
 
   // Spesial: "Ataru SP 1", "Ataru SP1", "Judul OVA 2" → serial, season 0 (spesial)
-  var spm = tidy(cutAtJunk(base)).match(/^(.+?)\s+(?:SP|Special|OVA|OAD)\s?(\d{1,2})$/i);
-  if (spm && !findYear(base)) return { type: 'series', title: tidy(spm[1]), year: null, season: 0, episode: Number(spm[2]), anime: fansub };
+  // Tanpa nomor ("Nonbyri OVA", "1 Litre of Tears Special") → spesial nomor 1.
+  var spm = tidy(cutAtJunk(base)).match(/^(.+?)\s+(?:SP|Special|OVA|OAD|ONA)\s?(\d{1,2})?$/i);
+  if (spm && !findYear(base)) {
+    var sps = splitTitleSeason(tidy(spm[1]));
+    return { type: 'series', title: sps.title, year: null, season: 0, episode: spm[2] ? Number(spm[2]) : 1, anime: fansub };
+  }
+  // File ekstra yang namanya hanya "OVA 01", "OAD 1 - Judul", "OP", "NCED 02" → spesial dari serial bernama folder.
+  // OVA/OAD/ONA/SP: episode n; OP/NCOP: 100+n; ED/NCED: 200+n.
+  var xm = tidy(cutAtJunk(base)).match(/^(OVA|OAD|ONA|SP|Special|NCOP|NCED|OP|ED)(?:\s*(\d{1,2})(?:\s+.*)?)?$/i);
+  if (xm) {
+    var xf = nearestTitleFolder(pathParts);
+    if (xf) {
+      var xs = splitTitleSeason(tidy(cutAtJunk(xf.replace(/\(((?:19|20)\d{2})\)/, ' '))));
+      var off = /^(nc)?op$/i.test(xm[1]) ? 100 : (/^(nc)?ed$/i.test(xm[1]) ? 200 : 0);
+      if (xs.title) return { type: 'series', title: xs.title, year: folderYear(xf), season: 0, episode: off + (xm[2] ? Number(xm[2]) : 1), anime: fansub };
+    }
+  }
 
   var work = base, yr = null;
   var fy3 = findYear(work);
   if (fy3) { yr = fy3.year; work = work.slice(0, fy3.index); }
   var title = tidy(cutAtJunk(work));
+  // bagian satu acara: "… Day 1", "… Disc 02", "… D3", "… CD1" → satu judul dengan beberapa file ("Part 2" tidak, itu sering film lain)
+  var dayless = tidy(title.replace(/\s+(?:day|disc|disk|cd|d)\s?\d{1,2}$/i, ''));
+  if (dayless) title = dayless;
+  var raw = tidy(work.replace(JUNK_G, ' ')); // judul tanpa memotong di label kualitas, untuk deteksi episode bernomor
   if (GENERIC_FOLDER.test(title) || /^(file|clip|part\s*\d*)$/i.test(title)) title = '';
   if (!title) {
     var fo = nearestTitleFolder(pathParts);
@@ -356,7 +390,7 @@ function parseName(fileName, pathParts) {
     }
   }
   if (!title) return { type: 'unknown', reason: 'judul film tidak ditemukan' };
-  return { type: 'movie', title: title, year: yr, anime: fansub };
+  return { type: 'movie', title: title, year: yr, anime: fansub, raw: raw };
 }
 
 // File tanpa penanda episode yang jelas, mis. "07-Ghost 01.mkv", "07-Ghost 02.mkv", terbaca sebagai film
@@ -367,13 +401,15 @@ function parseName(fileName, pathParts) {
 //   - ada nomor berawalan nol (01, 002) ATAU minimal 5 nomor berbeda.
 // "Judul 01", "Judul #01", "Judul (10)", "Judul--01", "Judul - 01"
 // boleh diikuti 1–2 kata pendek yang bukan bagian judul: "Akaneiro Saka--01 72", "Judul--12 End 72"
-var TRAILING_NUM = /^(.+?)(?:\s*[-_.#]+\s*|\s+)\(?(\d{1,4})\)?(?:v\d)?(?:\s+[^\s\d][^\s]{0,5}|\s+\d{1,3}){0,2}$/;
+var TRAILING_NUM = /^(.+?)(?:\s*[-_.#]+\s*|\s+)\(?(\d{1,4})\)?(?:v\d)?(?:\s+[^\s\d][^\s]{0,8}|\s+\d{1,3}){0,2}$/;
 // "172 Gopher Broke", "173 The Super Bowler": nomor episode di depan judul episode
 // "Judul 01 - Judul Episode"
 var EP_TITLE_NUM = /^(.+?)\s+(\d{1,4})\s+-\s+\S.*$/;
 var LEADING_NUM = /^(\d{1,4})[\s._-]+(?=\D)(.+)$/;
 // "1A Everyday…", "1B Everyday…": kode trek/varian di depan judul yang sama
 var TRACK_CODE = /^(\d{1,3})([A-Z])\s+(.+)$/;
+// kode di depan: angka [+ ordinal] [+ huruf] [+ angka kedua [+ huruf]] lalu judul
+var CODE_LEAD = /^(\d{1,3})(st|nd|rd|th)?([a-e])?(?:[\s._-]+(\d{1,2})([a-e])?)?[\s._-]+(?=[^\d\s])(.+)$/i;
 function commonPrefix_(arr) {
   var p = arr[0] || '';
   for (var i = 1; i < arr.length && p; i++) { while (arr[i].indexOf(p) !== 0) p = p.slice(0, -1); }
@@ -384,7 +420,7 @@ function detectNumberedEpisodes(items) {
   items.forEach(function (it) {
     var info = it.info;
     if (!info || info.type !== 'movie' || info.year) return;
-    var t = String(info.title).replace(/\s+(?:480|576|720|1080|2160)$/, ''); // "Judul--12 720"
+    var t = String(info.raw || info.title).replace(/\s+(?:480|576|720|1080|2160)$/, ''); // "Judul--12 720"
     var m = t.match(EP_TITLE_NUM), strict = !!m; // "Judul 01 - Judul Episode": wajib nomor berawalan nol
     if (!m) m = t.match(TRAILING_NUM);
     if (!m) return;
@@ -478,7 +514,39 @@ function detectNumberedEpisodes(items) {
     if (Object.keys(letters).length < 3) return;
     var title = tidy(commonPrefix_(g.map(function (x) { return x.rest; })).replace(/[\s、,，:：\-–]+$/, ''));
     if (normTitle(title).length < 3) return;
-    g.forEach(function (x) { x.it.info = { type: 'movie', title: title, year: x.it.info.year || null, anime: !!x.it.info.anime }; changed++; });
+    g.forEach(function (x) { x.it.info = { type: 'movie', title: title, year: x.it.info.year || null, anime: !!x.it.info.anime, grouped: true }; changed++; });
+  });
+
+  // (e) Koleksi bernomor kode di satu folder judul: "01a Nogizaka no Uta", "1 1 Silent Majority",
+  // "49 3a …", "10th 1 Oogoe Diamond", "1st 2 Making of …" (video musik, dll.).
+  // Syarat: ≥5 file di folder yang sama dan ada folder judul yang bukan folder umum.
+  // Serial = nama folder; episode = urutan kode.
+  var coll = {};
+  items.forEach(function (it) {
+    var info = it.info;
+    if (!info || info.type !== 'movie' || info.grouped) return;
+    var m = String(info.title).match(CODE_LEAD);
+    if (!m) return;
+    if (!m[2] && !m[3] && m[4] === undefined) return; // angka polos ditangani bagian (b)
+    var key = [Number(m[1]), (m[3] || '').toLowerCase(), m[4] === undefined ? -1 : Number(m[4]), (m[5] || '').toLowerCase(), String(info.title)];
+    (coll[it.parent || ''] || (coll[it.parent || ''] = [])).push({ it: it, sort: key });
+  });
+  Object.keys(coll).forEach(function (k) {
+    var g = coll[k];
+    if (g.length < 5) return;
+    var folder = nearestTitleFolder(g[0].it.parts || []);
+    if (!folder) return;
+    var show = splitTitleSeason(tidy(cutAtJunk(folder.replace(/\(((?:19|20)\d{2})\)/, ' '))));
+    if (!show.title) return;
+    g.sort(function (a, b) {
+      for (var i = 0; i < a.sort.length; i++) { if (a.sort[i] < b.sort[i]) return -1; if (a.sort[i] > b.sort[i]) return 1; }
+      return 0;
+    });
+    g.forEach(function (x, i) {
+      var sp = seasonFromPath(x.it.parts || []);
+      x.it.info = { type: 'series', title: show.title, year: folderYear(folder), season: show.season !== null ? show.season : (sp !== null ? sp : 1), episode: i + 1, anime: !!x.it.info.anime };
+      changed++;
+    });
   });
   return changed;
 }
@@ -503,7 +571,7 @@ function fillMissingYears(items) {
 }
 
 function normTitle(s) {
-  return String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return String(s).replace(/['’`]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 function tokens_(s) { return normTitle(s).split(' ').filter(Boolean); }
 // Skor kemiripan 2 judul: { overlap: irisan/terkecil, jaccard }
