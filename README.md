@@ -115,9 +115,9 @@ Urutan kirim: bucket judul dulu, lalu katalog dan pencarian. Katalog baru muncul
 
 ### Setelah aturan parser diperbarui
 
-File yang hanya bernomor di akhir nama, mis. `07-Ghost 01.mkv`, `07-Ghost 02.mkv`, dikenali sebagai episode jika di folder yang sama ada minimal 3 nomor berbeda dengan awalan judul sama, dan ada nomor berawalan nol (`01`) atau minimal 5 nomor. Film seperti `Apollo 13` atau `Ocean's 11/12/13` tetap film. Jika ada yang salah tebak, perbaiki lewat kolom `override`.
+File yang hanya bernomor di akhir nama, mis. `07-Ghost 01.mkv`, `07-Ghost 02.mkv`, dikenali sebagai episode jika di folder yang sama ada minimal 3 nomor berbeda dengan awalan judul sama, dan ada nomor berawalan nol (`01`) atau minimal 5 nomor. Bentuk lain yang juga dikenali: `Judul (10)`, `Judul--01`, `Judul ep01`/`E01`, nomor di depan judul episode di dalam folder serial (`172 Gopher Broke (1975)` di folder `The Pink Panther Show`), dan rekaman acara bertanggal (`180107 Nama Acara 137 SP` → season 2018, episode 0107). Varian berkode `1A …`, `1B …` dengan judul yang sama digabung menjadi satu film dengan beberapa file. Film seperti `Apollo 13` atau `Ocean's 11/12/13` tetap film. Jika ada yang salah tebak, perbaiki lewat kolom `override`.
 
-Jika scan sedang berjalan dan Anda ingin aturan baru langsung dipakai: **Drive Addon → Hentikan semua jadwal**, tempel `Code.gs` baru, lalu **Proses ulang dari data Raw**. Judul yang sudah cocok tidak dicari ulang.
+Jika scan sedang di tahap pencocokan (`lookup`) dan Anda ingin aturan baru langsung dipakai: tempel `Code.gs` baru, muat ulang Sheet, lalu **Proses ulang dari data Raw**. Pencocokan yang berjalan dihentikan otomatis dan judul yang sudah cocok tidak dicari ulang.
 
 Sheet `Skipped` dibangun ulang pada setiap pengelompokan, jadi tidak ada status yang tersangkut. Setelah memperbarui `Code.gs`, tunggu scan yang berjalan selesai, lalu pilih **Drive Addon → Proses ulang dari data Raw (tanpa baca drive)**. Menu ini memakai hasil baca drive terakhir (sheet `Raw`), tidak membaca drive lagi, dan tidak memakai kuota UrlFetch untuk judul yang sudah cocok. Judul baru dari file yang tadinya dilewati langsung dicari. Gunakan **Mulai scan penuh** hanya jika isi drive berubah.
 

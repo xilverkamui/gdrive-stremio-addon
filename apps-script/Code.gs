@@ -258,16 +258,17 @@ function splitTitleSeason(title) {
 
 // Tanggal tayang di awal nama episode, mis. "081001 AKBINGO!" (YYMMDD) atau "20081001 Show" (YYYYMMDD).
 // Dibuang dari judul serial supaya semua episode masuk satu judul.
-function stripDatePrefix(t) {
+function datePrefix(t) {
   var m = String(t).match(/^(\d{6}|\d{8})[\s._-]+(?=\S)/);
-  if (!m) return t;
-  var d = m[1], mm, dd;
-  if (d.length === 8) { if (!/^(19|20)/.test(d)) return t; mm = Number(d.slice(4, 6)); dd = Number(d.slice(6, 8)); }
-  else { mm = Number(d.slice(2, 4)); dd = Number(d.slice(4, 6)); }
-  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return t;
-  var rest = tidy(t.slice(m[0].length));
-  return rest || t;
+  if (!m) return null;
+  var d = m[1], y, mm, dd;
+  if (d.length === 8) { if (!/^(19|20)/.test(d)) return null; y = Number(d.slice(0, 4)); mm = Number(d.slice(4, 6)); dd = Number(d.slice(6, 8)); }
+  else { y = Number(d.slice(0, 2)); y += y >= 50 ? 1900 : 2000; mm = Number(d.slice(2, 4)); dd = Number(d.slice(4, 6)); }
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+  var rest = tidy(String(t).slice(m[0].length));
+  return rest ? { year: y, month: mm, day: dd, rest: rest } : null;
 }
+function stripDatePrefix(t) { var d = datePrefix(t); return d ? d.rest : t; }
 
 function parseName(fileName, pathParts) {
   pathParts = pathParts || [];
@@ -326,6 +327,17 @@ function parseName(fileName, pathParts) {
     return { type: 'series', title: titleRaw, year: year, season: season, episode: episode, anime: animeStyle || fansub };
   }
 
+  // Rekaman acara TV bertanggal tanpa nomor episode, mis. "180107 Nogizaka Under Construction 137 SP":
+  // serial = nama acara (dipotong sebelum nomor 2–4 digit, " - ", atau "("), season = tahun, episode = MMDD.
+  var dp = datePrefix(tidy(base));
+  if (dp) {
+    var show = tidy(cutAtJunk(dp.rest));
+    var cut = show.search(/\s\d{2,4}\b|\s*#\d|\s-\s|\s*\(|\s(?:day|part|pt)\s*\d/i);
+    if (cut > 0) show = tidy(show.slice(0, cut));
+    if (!show) { var fd = nearestTitleFolder(pathParts); if (fd) show = tidy(cutAtJunk(fd.replace(/\(((?:19|20)\d{2})\)/, ' '))); }
+    if (show) return { type: 'series', title: show, year: null, season: dp.year, episode: dp.month * 100 + dp.day, anime: fansub };
+  }
+
   var work = base, yr = null;
   var fy3 = findYear(work);
   if (fy3) { yr = fy3.year; work = work.slice(0, fy3.index); }
@@ -348,13 +360,26 @@ function parseName(fileName, pathParts) {
 // Syarat (supaya "Apollo 13" atau "Ocean's 11/12/13" tetap film):
 //   - minimal 3 nomor berbeda dengan awalan judul yang sama di folder yang sama, dan
 //   - ada nomor berawalan nol (01, 002) ATAU minimal 5 nomor berbeda.
-var TRAILING_NUM = /^(.*\S)\s+#?(\d{1,4})(?:v\d)?$/;
+// "Judul 01", "Judul #01", "Judul (10)", "Judul--01", "Judul - 01"
+var TRAILING_NUM = /^(.+?)(?:\s*[-_.#]+\s*|\s+)\(?(\d{1,4})\)?(?:v\d)?$/;
+// "172 Gopher Broke", "173 The Super Bowler": nomor episode di depan judul episode
+// "Judul 01 - Judul Episode"
+var EP_TITLE_NUM = /^(.+?)\s+(\d{1,4})\s+-\s+\S.*$/;
+var LEADING_NUM = /^(\d{1,4})[\s._-]+(?=\D)(.+)$/;
+// "1A Everyday…", "1B Everyday…": kode trek/varian di depan judul yang sama
+var TRACK_CODE = /^(\d{1,3})([A-Z])\s+(.+)$/;
+function commonPrefix_(arr) {
+  var p = arr[0] || '';
+  for (var i = 1; i < arr.length && p; i++) { while (arr[i].indexOf(p) !== 0) p = p.slice(0, -1); }
+  return p;
+}
 function detectNumberedEpisodes(items) {
   var groups = {};
   items.forEach(function (it) {
     var info = it.info;
     if (!info || info.type !== 'movie' || info.year) return;
-    var m = String(info.title).match(TRAILING_NUM);
+    var t = String(info.title).replace(/\s+(?:480|576|720|1080|2160)$/, ''); // "Judul--12 720"
+    var m = t.match(EP_TITLE_NUM) || t.match(TRAILING_NUM);
     if (!m) return;
     var prefix = tidy(m[1]);
     if (!prefix) return;
@@ -374,7 +399,99 @@ function detectNumberedEpisodes(items) {
       changed++;
     });
   });
+
+  // (b) Nomor di depan, judul episode berbeda-beda (kartun pendek, dll.), boleh bertahun.
+  // Syarat: ≥5 nomor berbeda di folder yang sama, nomornya rapat (rentang ≤ 2× jumlah),
+  // dan ada folder judul yang bukan folder umum (dipakai sebagai nama serial).
+  var lead = {};
+  items.forEach(function (it) {
+    var info = it.info;
+    if (!info || info.type !== 'movie') return;
+    var m = String(info.title).match(LEADING_NUM);
+    if (!m || /^(19|20)\d\d$/.test(m[1])) return;
+    (lead[it.parent || ''] || (lead[it.parent || ''] = [])).push({ it: it, num: Number(m[1]) });
+  });
+  Object.keys(lead).forEach(function (k) {
+    var g = lead[k], nums = {}, min = Infinity, max = -Infinity;
+    g.forEach(function (x) { nums[x.num] = 1; if (x.num < min) min = x.num; if (x.num > max) max = x.num; });
+    var distinct = Object.keys(nums).length;
+    if (distinct < 5 || (max - min + 1) > 2 * distinct) return;
+    var folder = nearestTitleFolder(g[0].it.parts || []);
+    if (!folder) return;
+    var showYear = folderYear(folder);
+    var show = tidy(cutAtJunk(folder.replace(/\(((?:19|20)\d{2})\)/, ' ')));
+    if (!show) return;
+    var ts = splitTitleSeason(show);
+    g.forEach(function (x) {
+      var sp = seasonFromPath(x.it.parts || []);
+      x.it.info = { type: 'series', title: ts.title, year: showYear, season: ts.season !== null ? ts.season : (sp !== null ? sp : 1), episode: x.num, anime: !!x.it.info.anime };
+      changed++;
+    });
+  });
+
+  // (d) Nama file hanya angka ("410.mp4", "411.mp4") di folder judul → episode serial bernama folder.
+  var bare = {};
+  items.forEach(function (it) {
+    var info = it.info;
+    if (!info || info.type !== 'movie' || info.year) return;
+    var m = String(info.title).match(/^#?(\d{1,4})$/);
+    if (!m) return;
+    (bare[it.parent || ''] || (bare[it.parent || ''] = [])).push({ it: it, num: Number(m[1]) });
+  });
+  Object.keys(bare).forEach(function (k) {
+    var g = bare[k], nums = {};
+    g.forEach(function (x) { nums[x.num] = 1; });
+    if (Object.keys(nums).length < 3) return;
+    var folder = nearestTitleFolder(g[0].it.parts || []);
+    if (!folder) return;
+    var show = tidy(cutAtJunk(folder.replace(/\(((?:19|20)\d{2})\)/, ' ')));
+    if (!show) return;
+    var ts = splitTitleSeason(show);
+    g.forEach(function (x) {
+      var sp = seasonFromPath(x.it.parts || []);
+      x.it.info = { type: 'series', title: ts.title, year: folderYear(folder), season: ts.season !== null ? ts.season : (sp !== null ? sp : 1), episode: x.num, anime: !!x.it.info.anime };
+      changed++;
+    });
+  });
+
+  // (c) Kode trek/varian "1A …", "1B …" dengan judul yang sama → satu film dengan beberapa file.
+  var track = {};
+  items.forEach(function (it) {
+    var info = it.info;
+    if (!info || info.type !== 'movie') return;
+    var m = String(info.title).match(TRACK_CODE);
+    if (!m) return;
+    var k = (it.parent || '') + '|' + m[1];
+    (track[k] || (track[k] = [])).push({ it: it, letter: m[2], rest: m[3] });
+  });
+  Object.keys(track).forEach(function (k) {
+    var g = track[k], letters = {};
+    g.forEach(function (x) { letters[x.letter] = 1; });
+    if (Object.keys(letters).length < 3) return;
+    var title = tidy(commonPrefix_(g.map(function (x) { return x.rest; })).replace(/[\s、,，:：\-–]+$/, ''));
+    if (normTitle(title).length < 3) return;
+    g.forEach(function (x) { x.it.info = { type: 'movie', title: title, year: x.it.info.year || null, anime: !!x.it.info.anime }; changed++; });
+  });
   return changed;
+}
+
+// Film yang sama kadang ada versi bertahun dan tanpa tahun ("99 Nama Cinta" dan "99 Nama Cinta (2019)").
+// Jika untuk judul yang sama hanya ada SATU tahun, file tanpa tahun ikut memakai tahun itu.
+// Jika ada beberapa tahun (remake), file tanpa tahun dibiarkan.
+function fillMissingYears(items) {
+  var years = {};
+  items.forEach(function (it) {
+    var info = it.info;
+    if (info && info.type === 'movie' && info.year) (years[normTitle(info.title)] || (years[normTitle(info.title)] = {}))[info.year] = 1;
+  });
+  var n = 0;
+  items.forEach(function (it) {
+    var info = it.info;
+    if (!info || info.type !== 'movie' || info.year) return;
+    var ys = Object.keys(years[normTitle(info.title)] || {});
+    if (ys.length === 1) { info.year = Number(ys[0]); n++; }
+  });
+  return n;
 }
 
 function normTitle(s) {
@@ -428,10 +545,23 @@ function enableMonthly() {
   ScriptApp.newTrigger(MONTHLY_HANDLER).timeBased().onMonthDay(1).atHour(3).create();
   alert_('Scan bulanan aktif: setiap tanggal 1 sekitar jam 03.00.');
 }
+// Ambil kunci yang sama dengan continueScan, supaya perubahan status dari menu tidak ditimpa
+// oleh eksekusi trigger yang sedang berjalan. Mengembalikan objek lock, atau null jika gagal.
+function menuLock_() {
+  var lock = LockService.getScriptLock();
+  if (lock.tryLock(60000)) return lock;
+  alert_('Scanner sedang memproses di latar belakang. Coba lagi 1–2 menit lagi.');
+  return null;
+}
 function stopAll() {
-  removeTriggers_(CONT_HANDLER);
-  removeTriggers_(MONTHLY_HANDLER);
-  var st = getState_(); st.stage = 'idle'; setState_(st);
+  var lock = menuLock_();
+  if (!lock) return;
+  try {
+    removeTriggers_(CONT_HANDLER);
+    removeTriggers_(MONTHLY_HANDLER);
+    var st = getState_(); st.stage = 'idle'; setState_(st);
+    writeStatus_('Dihentikan manual. Semua jadwal dimatikan.');
+  } finally { lock.releaseLock(); }
   alert_('Semua jadwal dihentikan. Scan yang sedang berjalan dibatalkan.');
 }
 function monthlyScan() { startScan_(false); }
@@ -456,15 +586,22 @@ function menuPublish() {
 // Mengelompokkan ulang dari sheet Raw (hasil baca drive terakhir) tanpa membaca drive lagi.
 // Berguna setelah aturan parser diperbarui: file yang dulu masuk Skipped diproses ulang,
 // judul yang sudah dicocokkan tidak dicari lagi, hanya judul baru yang dicari.
+// Boleh dijalankan saat tahap 'lookup': pencocokan yang sedang berjalan dihentikan dulu
+// (judul yang sudah cocok tetap tersimpan), lalu dikelompokkan ulang dengan aturan parser terbaru.
 function menuRegroup() {
   cfgReset_();
-  var st = getState_();
-  if (st.stage && st.stage !== 'idle') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Tunggu sampai selesai.'); return; }
-  var n = readAll_(sheet_('Raw', RAW_COLS, true), RAW_COLS.length).length;
-  if (!n) { alert_('Data Raw kosong. Jalankan "2. Mulai scan penuh" dulu.'); return; }
-  setState_({ stage: 'group', rawRows: n, startedAt: new Date().toISOString(), errors: 0 });
-  ensureContinuation_();
-  writeStatus_('Memproses ulang dari data Raw (' + n + ' item).');
+  var lock = menuLock_();
+  if (!lock) return;
+  var n;
+  try {
+    var st = getState_();
+    if (st.stage && st.stage !== 'idle' && st.stage !== 'lookup') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Tunggu sampai selesai.'); return; }
+    n = readAll_(sheet_('Raw', RAW_COLS, true), RAW_COLS.length).length;
+    if (!n) { alert_('Data Raw kosong. Jalankan "2. Mulai scan penuh" dulu.'); return; }
+    setState_({ stage: 'group', rawRows: n, startedAt: new Date().toISOString(), errors: 0 });
+    ensureContinuation_();
+    writeStatus_('Memproses ulang dari data Raw (' + n + ' item).');
+  } finally { lock.releaseLock(); }
   alert_('Memproses ulang ' + n + ' item dari data Raw. Berjalan otomatis di latar belakang.');
   continueScan();
 }
@@ -626,6 +763,7 @@ function stageGroup_(st, ctx) {
     items.push({ r: r, parts: parts, parent: r[5], info: parseName(String(r[1]), parts) });
   });
   detectNumberedEpisodes(items);
+  fillMissingYears(items);
   items.forEach(function (it) {
     var r = it.r, parts = it.parts, info = it.info;
     if (info.type === 'unknown') { skipped.push([r[0], r[1], parts.join(' / '), info.reason]); return; }

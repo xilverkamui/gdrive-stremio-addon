@@ -326,6 +326,32 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('lanjutkan pencocokan OK');
 }
 
+// ---------- 6j. proses ulang saat lookup + stopAll saat trigger sibuk ----------
+{
+  const c = setup({ SKIP_PUBLISH: 'true', FETCH_DAILY_LIMIT: '8' });
+  c.s.startScan_(false);
+  for (let i = 0; i < 6; i++) c.s.continueScan();
+  assert.equal(c.s.getState_().stage, 'lookup');
+  // trigger sedang berjalan → menu menolak, status tidak berubah
+  c.env.lockState.busy = true;
+  c.s.stopAll();
+  assert.equal(c.s.getState_().stage, 'lookup');
+  assert.ok(c.env.sheetApp.alerts.at(-1).includes('Coba lagi'));
+  c.env.lockState.busy = false;
+  // proses ulang langsung dari tahap lookup
+  const listBefore = c.env.log.driveList;
+  c.env.propsStore.FETCH_DAILY_LIMIT = '';
+  c.s.menuRegroup();
+  runToIdle(c.s, c.env);
+  assert.equal(c.env.log.driveList, listBefore, 'tidak membaca drive lagi');
+  assert.equal(titlesRows(c.env).filter((r) => r[col.status] === 'pending').length, 0);
+  // stopAll memperbarui sheet Status
+  c.s.startScan_(false); c.s.stopAll();
+  assert.equal(c.s.getState_().stage, 'idle');
+  assert.equal(c.env.sheetApp.sheets.Status.data[1][1], 'idle');
+  console.log('proses ulang saat lookup + kunci menu OK');
+}
+
 // ---------- 7. DRIVES kosong & menu ----------
 {
   const env = makeEnv({ files: {} });
