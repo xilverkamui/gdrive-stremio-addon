@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseName } from './load.mjs';
+import { parseName, detectNumberedEpisodes } from './load.mjs';
 
 const cases = [
   // [fileName, pathParts, expected subset]
@@ -43,3 +43,25 @@ for (const [name, path, exp] of cases) {
   ok++;
 }
 console.log(`parse: ${ok}/${cases.length} OK`);
+
+// ---------- nomor episode tanpa penanda, dikenali dari file sejenis di folder yang sama ----------
+{
+  const mk = (names, parent, parts = []) => names.map((n) => ({ parent, parts, info: parseName(n, parts) }));
+  const ghost = mk(Array.from({ length: 15 }, (_, i) => `07-Ghost ${String(i + 1).padStart(2, '0')}.mkv`), 'fG', ['Anime', '07-Ghost']);
+  const oceans = mk(["Ocean's 11.mkv", "Ocean's 12.mkv", "Ocean's 13.mkv"], 'fM', ['Movies']);
+  const apollo = mk(['Apollo 13.mkv', 'Area 51.mkv', 'District 9.mkv'], 'fM', ['Movies']);
+  const show = mk(['Some Show 1.mp4', 'Some Show 2.mp4', 'Some Show 3.mp4', 'Some Show 4.mp4', 'Some Show 5.mp4'], 'fS', ['Serial', 'Some Show', 'Season 2']);
+  const rocky = mk(['Rocky 01 (1976).mkv', 'Rocky 02 (1979).mkv', 'Rocky 03 (1982).mkv'], 'fR', ['Movies']);
+  const twoOnly = mk(['Foo 01.mkv', 'Foo 02.mkv'], 'fF', []);
+  const split = [...mk(['Bar 01.mkv', 'Bar 02.mkv'], 'fA', []), ...mk(['Bar 03.mkv'], 'fB', [])];
+  detectNumberedEpisodes([...ghost, ...oceans, ...apollo, ...show, ...rocky, ...twoOnly, ...split]);
+
+  ghost.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.season, x.info.episode], ['series', '07-Ghost', 1, i + 1]));
+  oceans.forEach((x) => assert.equal(x.info.type, 'movie', "Ocean's tetap film"));
+  apollo.forEach((x) => assert.equal(x.info.type, 'movie'));
+  show.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.season, x.info.episode], ['series', 'Some Show', 2, i + 1]));
+  rocky.forEach((x) => assert.equal(x.info.type, 'movie', 'film bertahun tidak diubah'));
+  twoOnly.forEach((x) => assert.equal(x.info.type, 'movie', 'kurang dari 3 file'));
+  split.forEach((x) => assert.equal(x.info.type, 'movie', 'beda folder tidak digabung'));
+  console.log('episode bernomor dari file sejenis: OK');
+}

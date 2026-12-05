@@ -316,6 +316,41 @@ function parseName(fileName, pathParts) {
   return { type: 'movie', title: title, year: yr, anime: fansub };
 }
 
+// File tanpa penanda episode yang jelas, mis. "07-Ghost 01.mkv", "07-Ghost 02.mkv", terbaca sebagai film
+// "07-Ghost 01", "07-Ghost 02", dst. Jika beberapa "film" tanpa tahun di folder yang sama hanya berbeda
+// nomor di akhir judul, anggap itu episode satu serial.
+// Syarat (supaya "Apollo 13" atau "Ocean's 11/12/13" tetap film):
+//   - minimal 3 nomor berbeda dengan awalan judul yang sama di folder yang sama, dan
+//   - ada nomor berawalan nol (01, 002) ATAU minimal 5 nomor berbeda.
+var TRAILING_NUM = /^(.*\S)\s+#?(\d{1,4})(?:v\d)?$/;
+function detectNumberedEpisodes(items) {
+  var groups = {};
+  items.forEach(function (it) {
+    var info = it.info;
+    if (!info || info.type !== 'movie' || info.year) return;
+    var m = String(info.title).match(TRAILING_NUM);
+    if (!m) return;
+    var prefix = tidy(m[1]);
+    if (!prefix) return;
+    var k = (it.parent || '') + '|' + normTitle(prefix);
+    (groups[k] || (groups[k] = [])).push({ it: it, prefix: prefix, num: m[2] });
+  });
+  var changed = 0;
+  Object.keys(groups).forEach(function (k) {
+    var g = groups[k], nums = {}, padded = false;
+    g.forEach(function (x) { nums[Number(x.num)] = 1; if (x.num.length >= 2 && x.num.charAt(0) === '0') padded = true; });
+    var distinct = Object.keys(nums).length;
+    if (distinct < 3 || (!padded && distinct < 5)) return;
+    g.forEach(function (x) {
+      var ts = splitTitleSeason(x.prefix);
+      var season = ts.season !== null ? ts.season : (seasonFromPath(x.it.parts || []) !== null ? seasonFromPath(x.it.parts || []) : 1);
+      x.it.info = { type: 'series', title: ts.title, year: null, season: season, episode: Number(x.num), anime: !!x.it.info.anime };
+      changed++;
+    });
+  });
+  return changed;
+}
+
 function normTitle(s) {
   return String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
@@ -557,11 +592,16 @@ function stageGroup_(st, ctx) {
   var groups = {};
   var skipped = [];
   var fileRows = [];
+  var items = [];
   raw.forEach(function (r) {
     if (r[2] === 'folder') return;
     var parts = [], p = r[5], guard = 0;
     while (p && folders[p] && guard++ < 40) { parts.unshift(folders[p].name); p = folders[p].parent; }
-    var info = parseName(String(r[1]), parts);
+    items.push({ r: r, parts: parts, parent: r[5], info: parseName(String(r[1]), parts) });
+  });
+  detectNumberedEpisodes(items);
+  items.forEach(function (it) {
+    var r = it.r, parts = it.parts, info = it.info;
     if (info.type === 'unknown') { skipped.push([r[0], r[1], parts.join(' / '), info.reason]); return; }
     var hint = animeRe.test(r[6] + ' ' + parts.join(' ')) || !!info.anime;
     var key = info.type === 'movie' ? 'movie|' + normTitle(info.title) + '|' + (info.year || '') : 'series|' + normTitle(info.title);
