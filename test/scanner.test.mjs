@@ -38,7 +38,7 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.equal(fr.n, "Frieren: Beyond Journey's End");
   assert.deepEqual(fr.f.map((f) => f[5]), [5, 6]);
   assert.ok(env.kv['names:movie'].includes('inception\tgd_tmdbmovie_27205\tInception\t2010'));
-  assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series):\d+|names:(movie|series)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
+  assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series|anime|animemovie):\d+|names:(movie|series|anime|animemovie)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
   console.log(`scan penuh OK (${runs} eksekusi, ${env.log.kvWrites} tulis KV, ${env.log.tmdb} TMDB, ${env.log.anilist} AniList)`);
 
   // ---------- 2. scan ulang tanpa perubahan ----------

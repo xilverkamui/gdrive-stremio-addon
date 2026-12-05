@@ -41,7 +41,7 @@ var CONFIG_ROWS = [
   ['FETCH_DAILY_LIMIT', 'Batas GOOGLE APPS SCRIPT: "URL Fetch calls" (akun pribadi 20.000 per 24 jam bergulir). Dipakai TMDB, AniList, dan kirim ke Cloudflare; baca daftar Google Drive ikut dihitung sebagai pengaman. Bawaan: 18000.'],
   ['RUNTIME_DAILY_MS', 'Batas GOOGLE APPS SCRIPT: "Triggers total runtime" (akun pribadi 90 menit/hari), dalam milidetik. Bawaan: 4800000 (80 menit).'],
   ['TMDB_LANG', 'Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID).'],
-  ['ANIME_PATTERN', 'Nama drive/folder yang cocok dianggap anime (dicari ke AniList lebih dulu). Bawaan: anime|donghua|ova'],
+  ['ANIME_PATTERN', 'Kata (regex, pisahkan dengan |) pada label drive atau nama folder yang menandai anime. Judul bertanda anime dicari ke AniList lebih dulu dan tampil di katalog Anime. Bawaan: anime|donghua|ova'],
   ['ANILIST_SLEEP_MS', 'Batas ANILIST (bukan Google): jeda antar permintaan supaya tidak melewati ±30 permintaan/menit. Bawaan: 2400.'],
   ['NOTIFY_EMAIL', 'Alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email.']
 ];
@@ -1366,21 +1366,33 @@ function idOf_(t) {
 }
 function cleanText_(s) { return String(s === undefined || s === null ? '' : s).replace(/[\t\r\n]+/g, ' ').trim(); }
 
+// Katalog di Nuvio ↔ kunci KV (cat:<list>:<halaman>, names:<list>). Harus sama dengan CATALOGS di worker.js.
+var CATALOG_LISTS = [
+  { list: 'movie', type: 'movie', anime: false },
+  { list: 'series', type: 'series', anime: false },
+  { list: 'anime', type: 'series', anime: true },
+  { list: 'animemovie', type: 'movie', anime: true }
+];
 function buildEntries_() {
   var titles = readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length);
   var files = readAll_(sheet_('Files', FILE_COLS), FILE_COLS.length);
   var idByKey = {}, items = {};
+  // anime = cocok ke AniList, atau ditandai anime saat pengelompokan (ANIME_PATTERN / tag fansub)
+  var animeKeys = {};
+  readAll_(sheet_('AnimeKeys', ['key'], true), 1).forEach(function (r) { animeKeys[r[0]] = 1; });
   titles.forEach(function (t) {
     var id = idOf_(t); idByKey[t[T.key]] = id;
     var it = items[id];
     var type = t[T.kind] === 'movie' ? 'movie' : 'series';
+    var anime = (t[T.status] === 'ok' && t[T.src] === 'anilist') || !!animeKeys[t[T.key]];
+    if (it && anime) it.anime = true;
     if (!it) {
       var ok = t[T.status] === 'ok';
       var y = ok ? t[T.year] : t[T.guess_year];
       it = items[id] = {
         id: id, type: type, name: ok && t[T.name] ? String(t[T.name]) : String(t[T.guess_title]),
         year: y ? Number(y) : null, poster: ok ? String(t[T.poster] || '') : '', bg: ok ? String(t[T.backdrop] || '') : '',
-        overview: ok ? String(t[T.overview] || '') : '', added: '', f: []
+        overview: ok ? String(t[T.overview] || '') : '', added: '', f: [], anime: anime
       };
     }
   });
@@ -1405,8 +1417,10 @@ function buildEntries_() {
   });
   Object.keys(buckets).forEach(function (k) { entries[k] = JSON.stringify(buckets[k]); });
 
-  ['movie', 'series'].forEach(function (type) {
-    var list = ids.map(function (id) { return items[id]; }).filter(function (it) { return it.type === type; });
+  // Daftar katalog (lihat CATALOG_LISTS): film & serial non-anime, lalu serial anime dan film anime.
+  CATALOG_LISTS.forEach(function (cl) {
+    var type = cl.type, listName = cl.list;
+    var list = ids.map(function (id) { return items[id]; }).filter(function (it) { return it.type === type && !!it.anime === cl.anime; });
     list.sort(function (a, b) { return a.added < b.added ? 1 : a.added > b.added ? -1 : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
     for (var pg = 0; pg * PAGE_SIZE < list.length; pg++) {
       var metas = list.slice(pg * PAGE_SIZE, (pg + 1) * PAGE_SIZE).map(function (it) {
@@ -1415,14 +1429,14 @@ function buildEntries_() {
         if (it.year) m.releaseInfo = String(it.year);
         return m;
       });
-      entries['cat:' + type + ':' + pg] = JSON.stringify(metas);
+      entries['cat:' + listName + ':' + pg] = JSON.stringify(metas);
     }
     var lines = list.map(function (it) {
       return [cleanText_(it.name).toLowerCase(), it.id, cleanText_(it.name), it.year || '', it.poster].join('\t');
     });
-    entries['names:' + type] = lines.length ? lines.join('\n') : '-';
+    entries['names:' + listName] = lines.length ? lines.join('\n') : '-';
   });
-  return { entries: entries, counts: { titles: ids.length, files: files.length, movies: ids.filter(function (i) { return items[i].type === 'movie'; }).length, series: ids.filter(function (i) { return items[i].type === 'series'; }).length, unmatched: titles.filter(function (t) { return t[T.status] === 'unmatched'; }).length } };
+  return { entries: entries, counts: { titles: ids.length, files: files.length, movies: ids.filter(function (i) { return items[i].type === 'movie'; }).length, series: ids.filter(function (i) { return items[i].type === 'series'; }).length, anime: ids.filter(function (i) { return items[i].anime; }).length, unmatched: titles.filter(function (t) { return t[T.status] === 'unmatched'; }).length } };
 }
 
 function kvBulk_(pairs) {

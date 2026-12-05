@@ -46,6 +46,14 @@ const json = (obj, status = 200) =>
 const text = (s, status = 200) => new Response(s, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...CORS } });
 const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 
+// Katalog ↔ daftar di KV (cat:<list>:<halaman>, names:<list>). Harus sama dengan CATALOG_LISTS di Code.gs.
+// Anime dipisah dari Film/Serial supaya tidak tampil dobel; jenisnya tetap movie/series agar addon lain tetap kompatibel.
+const CATALOGS = [
+  { id: 'gd-movies', type: 'movie', name: 'Drive • Film', list: 'movie' },
+  { id: 'gd-series', type: 'series', name: 'Drive • Serial', list: 'series' },
+  { id: 'gd-anime', type: 'series', name: 'Drive • Anime', list: 'anime' },
+  { id: 'gd-anime-movies', type: 'movie', name: 'Drive • Film Anime', list: 'animemovie' },
+];
 const MANIFEST = {
   id: 'local.gdrive.pribadi',
   version: '3.0.0',
@@ -58,10 +66,7 @@ const MANIFEST = {
   ],
   types: ['movie', 'series'],
   idPrefixes: ['gd_'],
-  catalogs: [
-    { type: 'movie', id: 'gd-movies', name: 'Drive • Film', extra: [{ name: 'search' }, { name: 'skip' }] },
-    { type: 'series', id: 'gd-series', name: 'Drive • Serial & Anime', extra: [{ name: 'search' }, { name: 'skip' }] },
-  ],
+  catalogs: CATALOGS.map((c) => ({ type: c.type, id: c.id, name: c.name, extra: [{ name: 'search' }, { name: 'skip' }] })),
   behaviorHints: { configurable: false },
 };
 
@@ -92,11 +97,12 @@ async function getItem(env, id) {
 // ---------------------------------------------------------------------
 // Katalog & pencarian
 // ---------------------------------------------------------------------
-async function catalog(env, type, extra) {
+async function catalog(env, cat, extra) {
+  const type = cat.type;
   if (extra.search) {
     const q = extra.search.toLowerCase().replace(/[\t\r\n]+/g, ' ').trim();
     if (!q) return { metas: [] };
-    const names = await kvText(env, 'names:' + type);
+    const names = await kvText(env, 'names:' + cat.list);
     const metas = [];
     if (names && names !== '-') {
       let pos = 0;
@@ -122,7 +128,7 @@ async function catalog(env, type, extra) {
   }
   const skip = Math.max(0, parseInt(extra.skip || '0', 10) || 0);
   const page = Math.floor(skip / PAGE_SIZE);
-  const metas = (await kvJson(env, `cat:${type}:${page}`)) || [];
+  const metas = (await kvJson(env, `cat:${cat.list}:${page}`)) || [];
   return { metas };
 }
 
@@ -256,10 +262,10 @@ export default {
 
       const strip = (s) => (s || '').replace(/\.json$/i, '');
       if (kind === 'catalog' && a && b) {
-        const type = a;
-        if (type !== 'movie' && type !== 'series') return json({ metas: [] });
+        const cat = CATALOGS.find((x) => x.type === a && x.id === strip(b));
+        if (!cat) return json({ metas: [] });
         const extra = parseExtra(strip(c));
-        return json(await catalog(env, type, extra));
+        return json(await catalog(env, cat, extra));
       }
       if (kind === 'meta' && a && b) {
         return json(await meta(env, a, strip(b)));

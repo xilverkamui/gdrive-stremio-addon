@@ -80,7 +80,7 @@ Simpan tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`.
 | Batas Google Apps Script | `FETCH_DAILY_LIMIT` | kuota **Google Apps Script** "URL Fetch calls": 20.000 per 24 jam bergulir untuk akun pribadi. Dipakai TMDB, AniList, dan kirim ke Cloudflare; baca daftar Google Drive ikut dihitung sebagai pengaman. Bawaan 18000 |
 | Batas Google Apps Script | `RUNTIME_DAILY_MS` | kuota **Google Apps Script** "Triggers total runtime": 90 menit/hari. Bawaan 80 menit (4800000 ms) |
 | Sumber metadata | `TMDB_LANG` | default `en-US`, mis. `id-ID` |
-| Sumber metadata | `ANIME_PATTERN` | default `anime\|donghua\|ova`. Nama drive/folder yang cocok dianggap anime → dicari ke AniList lebih dulu |
+| Sumber metadata | `ANIME_PATTERN` | default `anime\|donghua\|ova`. Kata (regex) pada label drive di `DRIVES` atau nama folder mana pun di path file. Judul yang cocok ditandai anime: dicari ke AniList lebih dulu dan tampil di katalog **Drive • Anime** / **Drive • Film Anime**. Contoh: `anime\|donghua\|ova\|kartun jepang` |
 | Sumber metadata | `ANILIST_SLEEP_MS` | batas **AniList** (bukan Google): jeda antar permintaan supaya tidak melewati ±30 permintaan/menit. Bawaan 2400 |
 | Lainnya | `NOTIFY_EMAIL` | alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email |
 
@@ -132,7 +132,7 @@ Nuvio → **Settings → Addons → Add Addon** → tempel:
 https://<nama-worker>.<akun>.workers.dev/<SECRET>/manifest.json
 ```
 
-Akun Nuvio menyinkronkan addon antara HP dan Android TV. Katalog **Drive • Film** dan **Drive • Serial & Anime** muncul di Home dan hasil pencarian.
+Akun Nuvio menyinkronkan addon antara HP dan Android TV. Katalog **Drive • Film**, **Drive • Serial**, **Drive • Anime**, dan **Drive • Film Anime** muncul di Home dan hasil pencarian. Judul masuk katalog anime jika cocok ke AniList atau ditandai anime saat pengelompokan (`ANIME_PATTERN` atau tag fansub `[...]` di depan nama file); judul anime tidak muncul lagi di Film/Serial.
 
 ## Mengoreksi judul yang salah / anime tak ditemukan
 
