@@ -41,6 +41,12 @@ const cases = [
   ['Some Drama E03 (2018).mkv', [], { type: 'series', title: 'Some Drama', episode: 3 }],
   ['12 Rounds Reloaded (2013).mkv', [], { type: 'movie', title: '12 Rounds Reloaded', year: 2013 }],
   ['WALL-E (2008).mkv', [], { type: 'movie', title: 'WALL-E', year: 2008 }],
+  // rekaman acara bertanggal tanpa nomor episode → season = tahun, episode = MMDD
+  ['180107 Nogizaka Under Construction 137 SP Nokehi com.mp4', [], { type: 'series', title: 'Nogizaka Under Construction', season: 2018, episode: 107 }],
+  ['180212 Nogizaka Koujichuu 142.mp4', [], { type: 'series', title: 'Nogizaka Koujichuu', season: 2018, episode: 212 }],
+  ['180107 Nogizaka46 Eigo (Nogi Eigo) New Year SP Nokehi.mp4', [], { type: 'series', title: 'Nogizaka46 Eigo', season: 2018, episode: 107 }],
+  ['180304 AKB48 Team 8 Zenkoku Tour - Toyama (GYAO! ver - Main).mp4', [], { type: 'series', title: 'AKB48 Team 8 Zenkoku Tour', season: 2018, episode: 304 }],
+  ['172 Days (2023).mkv', ['Movies'], { type: 'movie', title: '172 Days', year: 2023 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
   ['Spider-Man - 2 (2004).mkv', ['Movies'], { type: 'movie' }],
@@ -75,5 +81,21 @@ console.log(`parse: ${ok}/${cases.length} OK`);
   rocky.forEach((x) => assert.equal(x.info.type, 'movie', 'film bertahun tidak diubah'));
   twoOnly.forEach((x) => assert.equal(x.info.type, 'movie', 'kurang dari 3 file'));
   split.forEach((x) => assert.equal(x.info.type, 'movie', 'beda folder tidak digabung'));
+  // "Judul (10)" dan "Judul--01"
+  const marr = mk(Array.from({ length: 6 }, (_, i) => `101 Marriages (${i + 1}).mkv`), 'fW', ['Drama']);
+  const eyes = mk(Array.from({ length: 11 }, (_, i) => `11Eyes--${String(i + 1).padStart(2, '0')}.mkv`), 'fE', ['Anime']);
+  // nomor di depan, judul episode berbeda, bertahun → serial dari nama folder
+  const pp = mk(['172 Gopher Broke (1975).mkv', '173 The Super Bowler (1975).mkv', '174 Tricky Mc Trout (1975).mkv', '175 The Tennis Menace (1975).mkv', '176 Cosmic Cat and Meteor Mouse (1975).mkv'], 'fP', ['Kartun', 'The Pink Panther Show (1969)']);
+  const numMovies = mk(['12 Angry Men (1957).mkv', '21 Jump Street (2012).mkv', '300 (2006).mkv', '101 Dalmatians (1961).mkv', '1917 (2019).mkv'], 'fN', ['Movies']);
+  const genericOnly = mk(['10 A (2000).mkv', '11 B (2000).mkv', '12 C (2000).mkv', '13 D (2000).mkv', '14 E (2000).mkv'], 'fX', ['Movies']);
+  // kode trek 1A/1B/… → satu film dengan beberapa file
+  const kat = mk(['1A Everyday、カチューシャ センター上カメラVer.mp4', '1B Everyday、カチューシャ ライトカメラVer.mp4', '1C Everyday、カチューシャ センターカメラVer.mp4', '1D Everyday、カチューシャ レフトカメラVer.mp4'], 'fK', ['Music']);
+  detectNumberedEpisodes([...marr, ...eyes, ...pp, ...numMovies, ...genericOnly, ...kat]);
+  marr.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.episode], ['series', '101 Marriages', i + 1]));
+  eyes.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.episode], ['series', '11Eyes', i + 1]));
+  pp.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.year, x.info.season, x.info.episode], ['series', 'The Pink Panther Show', 1969, 1, 172 + i]));
+  numMovies.forEach((x) => assert.equal(x.info.type, 'movie', 'film berawalan angka tetap film: ' + x.info.title));
+  genericOnly.forEach((x) => assert.equal(x.info.type, 'movie', 'tanpa folder judul → tetap film'));
+  kat.forEach((x) => assert.deepEqual([x.info.type, x.info.title], ['movie', 'Everyday、カチューシャ']));
   console.log('episode bernomor dari file sejenis: OK');
 }
