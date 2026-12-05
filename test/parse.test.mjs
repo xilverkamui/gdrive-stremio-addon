@@ -117,6 +117,12 @@ const cases = [
   ['Movie.Title.2019.DUAL.1080p.mkv', [], { type: 'movie', title: 'Movie Title', year: 2019 }],
   ['1080p.mkv', ['Movies', 'Inception (2010)'], { type: 'movie', title: 'Inception', year: 2010 }],
   ['[1080p] S01E02.mkv', ['Series', 'Dark'], { type: 'series', title: 'Dark', episode: 2 }],
+  // satu file berisi beberapa episode
+  ['BKL Balapan Mobil S1 001-025.mp4', [], { type: 'series', title: 'BKL Balapan Mobil', season: 1, episode: 1, episodeEnd: 25 }],
+  ['BKL Balapan Mobil S2 026-051.mp4', [], { type: 'series', title: 'BKL Balapan Mobil', season: 2, episode: 26, episodeEnd: 51 }],
+  ['Upin Ipin 101-110.mp4', [], { type: 'series', title: 'Upin Ipin', episode: 101, episodeEnd: 110 }],
+  ['Detective Conan - 748-749.mkv', [], { type: 'series', title: 'Detective Conan', episode: 748, episodeEnd: 749 }],
+  ['Some History 2019-2020.mkv', [], { type: 'movie' }],
   ['172 Days (2023).mkv', ['Movies'], { type: 'movie', title: '172 Days', year: 2023 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],

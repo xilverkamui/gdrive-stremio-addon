@@ -144,13 +144,14 @@ async function meta(env, type, id) {
     const seen = new Set();
     m.videos = [];
     for (const f of it.f) {
-      const [, , , , season, ep] = f;
+      const [, , , , season, ep, epEnd] = f;
       if (ep === null || ep === undefined) continue;
       const s = season ?? 1;
       const vid = `${id}:${s}:${ep}`;
       if (seen.has(vid)) continue;
       seen.add(vid);
-      m.videos.push({ id: vid, title: `Episode ${ep}`, season: s, episode: ep, released: releasedFor(s, ep) });
+      // file berisi beberapa episode (mis. 1–25) tampil sebagai satu entri "Episode 1–25"
+      m.videos.push({ id: vid, title: epEnd ? `Episode ${ep}–${epEnd}` : `Episode ${ep}`, season: s, episode: ep, released: releasedFor(s, ep) });
     }
   }
   return { meta: m };

@@ -22,7 +22,7 @@ var CONT_HANDLER = 'continueScan';
 var MONTHLY_HANDLER = 'monthlyScan';
 var VIDEO_EXT = /\.(mkv|mp4|m4v|avi|mov|wmv|ts|webm|mpg|mpeg)$/i;
 var TITLE_COLS = ['key', 'kind', 'guess_title', 'guess_year', 'src', 'ext_id', 'name', 'year', 'poster', 'backdrop', 'overview', 'status', 'override', 'applied_override', 'checked_at', 'files', 'added'];
-var FILE_COLS = ['fileId', 'drive', 'name', 'size', 'modified', 'key', 'season', 'episode'];
+var FILE_COLS = ['fileId', 'drive', 'name', 'size', 'modified', 'key', 'season', 'episode', 'episode_end'];
 var RAW_COLS = ['id', 'name', 'mime', 'size', 'modified', 'parent', 'drive'];
 var T = {}; TITLE_COLS.forEach(function (c, i) { T[c] = i; });
 
@@ -321,15 +321,29 @@ function stripLeadingYear(t) {
 }
 function stripDatePrefix(t) { var d = datePrefix(t); return d ? d.rest : t; }
 
+// rentang episode yang masuk akal: awal < akhir, bukan pasangan tahun ("2019-2020"), maksimal 300 episode
+function rangeOk_(a, b) {
+  var x = Number(a), y = Number(b);
+  if (/^(19|20)\d\d$/.test(a) && /^(19|20)\d\d$/.test(b)) return false;
+  return y > x && y - x <= 300;
+}
+
 function parseName(fileName, pathParts) {
   pathParts = pathParts || [];
   // "_" dianggap spasi (supaya "Judul_S01E01" terbaca), dan nomor urut "01) " di depan dibuang
   var base = stripExt(fileName).replace(/_/g, ' ').replace(/^\s*\d{1,3}\)\s+(?=\S)/, '');
   // tag fansub di depan tanpa kurung: "NoSubs Doraemon", "A3SubStream Noblesse", "Oploverz Psycho-Pass"
   base = base.replace(/^\s*(?:\S*?subs?(?:tream)?|oploverz|onanymous|nsfk|anifansia|animesi(?: com)?)\s+(?=\S)/i, '');
-  var season = null, episode = null, epIndex = -1, animeStyle = false;
+  var season = null, episode = null, epIndex = -1, animeStyle = false, epEnd = null;
   var i, m;
-  for (i = 0; i < EP_PATTERNS.length; i++) {
+  // Satu file berisi beberapa episode: "BKL Balapan Mobil S1 001-025", "Judul 026-051"
+  m = base.match(/\bS(\d{1,2})[ ._-]*(\d{2,4})\s*-\s*(\d{2,4})(?!\d)/i);
+  if (m && rangeOk_(m[2], m[3])) { season = Number(m[1]); episode = Number(m[2]); epEnd = Number(m[3]); epIndex = m.index; }
+  if (episode === null && !/(?:19|20)\d{2}[-. ]\d{2}[-. ]\d{2}/.test(base)) { // bukan tanggal "2020-06-16"
+    m = base.match(/(^|[\s._-])(\d{2,4})\s*-\s*(\d{2,4})(?=$|[\s\[(._])/);
+    if (m && rangeOk_(m[2], m[3]) && (m[2].charAt(0) === '0' || m[2].length >= 3)) { episode = Number(m[2]); epEnd = Number(m[3]); epIndex = m.index + m[1].length; }
+  }
+  for (i = 0; i < EP_PATTERNS.length && episode === null; i++) {
     m = base.match(EP_PATTERNS[i]);
     if (m) { season = Number(m[1]); episode = Number(m[2]); epIndex = m.index; break; }
   }
@@ -359,7 +373,7 @@ function parseName(fileName, pathParts) {
     if (m && /^(19|20)\d\d$/.test(m[1])) m = null; // 4 digit mirip tahun, bukan episode
     // tanpa tag fansub/folder serial: hanya jika jelas episode (rentang "748-749", ≥3 digit, atau berawalan nol)
     if (m && !(fansub || pathHint) && !(m[2] || m[1].length >= 3 || m[1].charAt(0) === '0')) m = null;
-    if (m) { season = null; episode = Number(m[1]); epIndex = m.index; animeStyle = true; }
+    if (m) { season = null; episode = Number(m[1]); epIndex = m.index; animeStyle = true; if (m[2] && rangeOk_(m[1], m[2].slice(1))) epEnd = Number(m[2].slice(1)); }
   }
 
   if (episode !== null) {
@@ -392,7 +406,9 @@ function parseName(fileName, pathParts) {
     var ts = splitTitleSeason(titleRaw);
     titleRaw = ts.title;
     if (season === null) season = ts.season !== null ? ts.season : (seasonFromPath(pathParts) !== null ? seasonFromPath(pathParts) : 1);
-    return { type: 'series', title: titleRaw, year: year, season: season, episode: episode, anime: animeStyle || fansub };
+    var res = { type: 'series', title: titleRaw, year: year, season: season, episode: episode, anime: animeStyle || fansub };
+    if (epEnd !== null) res.episodeEnd = epEnd;
+    return res;
   }
 
   // Rekaman acara TV bertanggal tanpa nomor episode, mis. "180107 Nogizaka Under Construction 137 SP":
@@ -1006,7 +1022,7 @@ function stageGroup_(st, ctx) {
     if (hint) g.anime = true;
     g.files++;
     if (String(r[4]) > g.added) g.added = String(r[4]);
-    fileRows.push([r[0], r[6], r[1], r[3], r[4], key, info.season === undefined ? '' : (info.season === null ? '' : info.season), info.episode === undefined ? '' : (info.episode === null ? '' : info.episode)]);
+    fileRows.push([r[0], r[6], r[1], r[3], r[4], key, info.season === undefined ? '' : (info.season === null ? '' : info.season), info.episode === undefined ? '' : (info.episode === null ? '' : info.episode), info.episodeEnd ? info.episodeEnd : '']);
   });
 
   var oldRows = readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length);
@@ -1033,7 +1049,9 @@ function stageGroup_(st, ctx) {
   writeAll_(animeSheet, 1, Object.keys(animeKeys).map(function (k) { return [k]; }));
 
   writeAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length, titles);
-  writeAll_(sheet_('Files', FILE_COLS), FILE_COLS.length, fileRows);
+  var filesSh = sheet_('Files', FILE_COLS);
+  filesSh.getRange(1, 1, 1, FILE_COLS.length).setValues([FILE_COLS]); // sheet lama: tambah header episode_end
+  writeAll_(filesSh, FILE_COLS.length, fileRows);
   writeAll_(sheet_('Skipped', ['fileId', 'name', 'path', 'reason']), 4, skipped);
 
   st.stage = 'lookup';
@@ -1372,7 +1390,9 @@ function buildEntries_() {
     var added = String(f[4]);
     if (added > it.added) it.added = added;
     var season = f[6] === '' ? null : Number(f[6]), ep = f[7] === '' ? null : Number(f[7]);
-    it.f.push([String(f[0]), String(f[1]), String(f[2]), Number(f[3]) || 0, season, ep]);
+    var fr = [String(f[0]), String(f[1]), String(f[2]), Number(f[3]) || 0, season, ep];
+    if (f[8] !== '' && f[8] !== undefined && f[8] !== null) fr.push(Number(f[8])); // akhir rentang: file berisi beberapa episode
+    it.f.push(fr);
   });
   var ids = Object.keys(items).filter(function (id) { return items[id].f.length; }).sort();
   var entries = {};
