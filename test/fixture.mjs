@@ -32,7 +32,7 @@ export function mockTmdb(queries) {
   return (path, params) => {
     queries.push(path + ' ' + (params.query || ''));
     if (path === '/search/movie') {
-      if (params.query === 'Inception') return resp({ results: [{ id: 27205, title: 'Inception', release_date: '2010-07-16', poster_path: '/inc.jpg', backdrop_path: '/incb.jpg', overview: 'Dream heist.' }] });
+      if (params.query === 'Inception') return resp({ results: [{ id: 27205, title: 'Inception', release_date: '2010-07-16', poster_path: '/inc.jpg', backdrop_path: '/incb.jpg', overview: 'Dream heist.', original_language: 'en' }] });
       if (params.query === 'Parasite') return resp({ results: [{ id: 496243, title: 'Parasite', original_title: 'Gisaengchung', release_date: '2019-05-30', poster_path: '/par.jpg', overview: 'x' }] });
       return resp({ results: [] });
     }
@@ -47,7 +47,7 @@ export function mockTmdb(queries) {
 }
 export function mockAnilist() {
   const resp = (b) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ data: b }) });
-  const frieren = { id: 154587, title: { romaji: 'Sousou no Frieren', english: "Frieren: Beyond Journey's End", native: '葬送のフリーレン' }, format: 'TV', seasonYear: 2023, startDate: { year: 2023 }, coverImage: { extraLarge: 'https://img/frieren.jpg' }, bannerImage: 'https://img/frierenb.jpg', description: 'An <b>elf</b> mage.' };
+  const frieren = { id: 154587, title: { romaji: 'Sousou no Frieren', english: "Frieren: Beyond Journey's End", native: '葬送のフリーレン' }, format: 'TV', countryOfOrigin: 'JP', seasonYear: 2023, startDate: { year: 2023 }, coverImage: { extraLarge: 'https://img/frieren.jpg' }, bannerImage: 'https://img/frierenb.jpg', description: 'An <b>elf</b> mage.' };
   return (query, v) => {
     if (query.includes('Page(')) return resp({ Page: { media: v.s === 'Sousou no Frieren' ? [frieren] : [] } });
     return resp({ Media: v.i === 154587 ? frieren : null });

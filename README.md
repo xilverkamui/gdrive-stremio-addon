@@ -16,7 +16,7 @@ Nuvio ◄── video (seek didukung) ────────  Worker ──(OA
 | Tempat | Isi | Untuk apa |
 |---|---|---|
 | Google Sheet `Titles` | 1 baris per judul: tebakan judul, hasil TMDB/AniList, status, kolom `override` | Dibaca dan dikoreksi manusia |
-| Google Sheet `Files` | 1 baris per file video (ID file, drive, nama, ukuran, season, episode) | Sumber data publish |
+| Google Sheet `Files` | 1 baris per file video (ID file, drive, nama, ukuran, judul, season, episode, akhir rentang episode, nama Shared Drive, path folder) | Sumber data publish |
 | Google Sheet `Skipped` | file yang judulnya tidak bisa ditebak | Untuk dicek |
 | Google Sheet `Config` | pengaturan scanner (TMDB key, ID drive, dst.) | Diisi manusia |
 | Cloudflare KV | JSON hasil akhir: 512 "bucket" judul, halaman katalog (100 judul), daftar nama untuk pencarian | Dibaca Worker setiap Nuvio meminta data |
