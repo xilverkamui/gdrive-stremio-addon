@@ -35,6 +35,12 @@ const cases = [
   ['20081001 Some Variety Ep.3.mkv', [], { type: 'series', title: 'Some Variety', episode: 3 }],
   ['Doraemon Episode 12.mkv', [], { type: 'series', title: 'Doraemon', episode: 12 }],
   ['123456 Show ep02.mkv', [], { type: 'series', title: '123456 Show' }], // bukan tanggal valid → tidak dibuang
+  ['12 Nights E01 181012.mp4', [], { type: 'series', title: '12 Nights', season: 1, episode: 1 }],
+  ['12 Nights E12 181228.mp4', [], { type: 'series', title: '12 Nights', episode: 12 }],
+  ['12 Sai Chicchana Mune no Tokimeki - E05.mkv', [], { type: 'series', title: '12 Sai Chicchana Mune no Tokimeki', season: 1, episode: 5 }],
+  ['Some Drama E03 (2018).mkv', [], { type: 'series', title: 'Some Drama', episode: 3 }],
+  ['12 Rounds Reloaded (2013).mkv', [], { type: 'movie', title: '12 Rounds Reloaded', year: 2013 }],
+  ['WALL-E (2008).mkv', [], { type: 'movie', title: 'WALL-E', year: 2008 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
   ['Spider-Man - 2 (2004).mkv', ['Movies'], { type: 'movie' }],

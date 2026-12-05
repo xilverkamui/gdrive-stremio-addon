@@ -287,10 +287,16 @@ function parseName(fileName, pathParts) {
     else if (m && fansub) { season = null; episode = Number(m[1]); epIndex = m.index; animeStyle = true; }
   }
   if (episode === null) {
-    // "Show ep01", "Show Ep.5", "Show Episode 12" tanpa folder Season: episode jika namanya tidak memuat tahun
-    // (supaya "Star Wars Episode 1 ... (1999)" tetap film)
-    m = base.match(/\b(?:episode|ep)[ ._-]*(\d{1,3})\b/i);
-    if (m && (pathHint || !findYear(base))) { season = seasonFromPath(pathParts); episode = Number(m[1]); epIndex = m.index; }
+    // Tanpa folder Season:
+    //  - bentuk rapat "E01", "ep01", "Ep.05" (≥2 digit) → selalu episode, walau ada tahun/tanggal di nama
+    //  - bentuk longgar "Ep 5", "Episode 12", "E 3" → episode hanya jika nama tidak memuat tahun
+    //    (supaya "Star Wars Episode 1 ... (1999)" tetap film)
+    m = base.match(/\b(?:ep|e)\.?(\d{2,4})\b/i);
+    if (!m) {
+      m = base.match(/\b(?:episode|ep|e)[ ._-]*(\d{1,4})\b/i);
+      if (m && !(pathHint || !findYear(base))) m = null;
+    }
+    if (m) { season = seasonFromPath(pathParts); episode = Number(m[1]); epIndex = m.index; }
   }
   if (episode === null && (fansub || pathHint)) {
     m = base.match(ANIME_DASH_EP);
