@@ -428,10 +428,23 @@ function enableMonthly() {
   ScriptApp.newTrigger(MONTHLY_HANDLER).timeBased().onMonthDay(1).atHour(3).create();
   alert_('Scan bulanan aktif: setiap tanggal 1 sekitar jam 03.00.');
 }
+// Ambil kunci yang sama dengan continueScan, supaya perubahan status dari menu tidak ditimpa
+// oleh eksekusi trigger yang sedang berjalan. Mengembalikan objek lock, atau null jika gagal.
+function menuLock_() {
+  var lock = LockService.getScriptLock();
+  if (lock.tryLock(60000)) return lock;
+  alert_('Scanner sedang memproses di latar belakang. Coba lagi 1–2 menit lagi.');
+  return null;
+}
 function stopAll() {
-  removeTriggers_(CONT_HANDLER);
-  removeTriggers_(MONTHLY_HANDLER);
-  var st = getState_(); st.stage = 'idle'; setState_(st);
+  var lock = menuLock_();
+  if (!lock) return;
+  try {
+    removeTriggers_(CONT_HANDLER);
+    removeTriggers_(MONTHLY_HANDLER);
+    var st = getState_(); st.stage = 'idle'; setState_(st);
+    writeStatus_('Dihentikan manual. Semua jadwal dimatikan.');
+  } finally { lock.releaseLock(); }
   alert_('Semua jadwal dihentikan. Scan yang sedang berjalan dibatalkan.');
 }
 function monthlyScan() { startScan_(false); }
@@ -456,15 +469,22 @@ function menuPublish() {
 // Mengelompokkan ulang dari sheet Raw (hasil baca drive terakhir) tanpa membaca drive lagi.
 // Berguna setelah aturan parser diperbarui: file yang dulu masuk Skipped diproses ulang,
 // judul yang sudah dicocokkan tidak dicari lagi, hanya judul baru yang dicari.
+// Boleh dijalankan saat tahap 'lookup': pencocokan yang sedang berjalan dihentikan dulu
+// (judul yang sudah cocok tetap tersimpan), lalu dikelompokkan ulang dengan aturan parser terbaru.
 function menuRegroup() {
   cfgReset_();
-  var st = getState_();
-  if (st.stage && st.stage !== 'idle') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Tunggu sampai selesai.'); return; }
-  var n = readAll_(sheet_('Raw', RAW_COLS, true), RAW_COLS.length).length;
-  if (!n) { alert_('Data Raw kosong. Jalankan "2. Mulai scan penuh" dulu.'); return; }
-  setState_({ stage: 'group', rawRows: n, startedAt: new Date().toISOString(), errors: 0 });
-  ensureContinuation_();
-  writeStatus_('Memproses ulang dari data Raw (' + n + ' item).');
+  var lock = menuLock_();
+  if (!lock) return;
+  var n;
+  try {
+    var st = getState_();
+    if (st.stage && st.stage !== 'idle' && st.stage !== 'lookup') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Tunggu sampai selesai.'); return; }
+    n = readAll_(sheet_('Raw', RAW_COLS, true), RAW_COLS.length).length;
+    if (!n) { alert_('Data Raw kosong. Jalankan "2. Mulai scan penuh" dulu.'); return; }
+    setState_({ stage: 'group', rawRows: n, startedAt: new Date().toISOString(), errors: 0 });
+    ensureContinuation_();
+    writeStatus_('Memproses ulang dari data Raw (' + n + ' item).');
+  } finally { lock.releaseLock(); }
   alert_('Memproses ulang ' + n + ' item dari data Raw. Berjalan otomatis di latar belakang.');
   continueScan();
 }

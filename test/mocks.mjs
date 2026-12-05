@@ -126,7 +126,8 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
       return b;
     },
   };
-  const LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
+  const lockState = { busy: false };
+  const LockService = { getScriptLock: () => ({ tryLock: () => !lockState.busy, releaseLock: () => {} }) };
   const Utilities = {
     formatDate: (d) => new RealDate(d.getTime()).toISOString().slice(0, 10),
     computeDigest: (_a, s) => [...crypto.createHash('md5').update(s, 'utf8').digest()].map((b) => (b > 127 ? b - 256 : b)),
@@ -136,7 +137,7 @@ export function makeEnv({ files = {}, tmdb, anilist, kvFail = false } = {}) {
   };
   return {
     globals: { ...sheetApp, MailApp, PropertiesService, UrlFetchApp, Drive, ScriptApp, LockService, Utilities, Date: FakeDate },
-    sheetApp, propsStore, triggers, log, kv, clock, resp, mails, mailState, googleQuota,
+    sheetApp, propsStore, triggers, log, kv, clock, resp, mails, mailState, googleQuota, lockState,
     setProps(o) { Object.assign(propsStore, o); },
     activeTriggers: (fn) => triggers.filter((t) => !t.deleted && t.fn === fn).length,
   };
