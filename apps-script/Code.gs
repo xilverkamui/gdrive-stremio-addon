@@ -246,7 +246,15 @@ function tidy(s) {
     .replace(/^[\s\-–]+|[\s\-–(\[]+$/g, '')
     .trim();
 }
-function cutAtJunk(s) { var m = s.match(JUNK); return m ? s.slice(0, m.index) : s; }
+// Potong judul di label kualitas pertama. Label di AWAL judul diabaikan, karena itu bagian judul
+// ("Dual (2022)", "Indo Rat Disaster", "Web Junkie").
+// Hanya label teknis ("1080p", "BluRay x265", "[720p]")? Kata yang juga bisa jadi judul ("Dual", "Indo", "Web") tidak dihitung.
+function onlyJunk_(s) { return !!s && !tidy(String(s).replace(JUNK_G, ' ')) && /\d|rip|ray|remux|hevc|web-?dl/i.test(s); }
+function cutAtJunk(s) {
+  var re = new RegExp(JUNK.source, 'gi'), m;
+  while ((m = re.exec(s))) { if (tidy(s.slice(0, m.index))) return s.slice(0, m.index); }
+  return s;
+}
 function findYear(s) {
   var re = /(?:^|[\s(\[._-])((?:19|20)\d{2})(?=$|[\s)\]._-])/g;
   var m, last = null;
@@ -273,7 +281,7 @@ function nearestTitleFolder(pathParts) {
     var f = pathParts[i].trim();
     if (GENERIC_FOLDER.test(f)) continue;
     // lewati folder yang hanya berisi kualitas/tag, mis. "720p", "1080p BluRay", "[DigitalDrive]"
-    if (!tidy(cutAtJunk(f.replace(/\(((?:19|20)\d{2})\)/, ' ')))) continue;
+    if (!tidy(f.replace(/\(((?:19|20)\d{2})\)/, ' ')) || onlyJunk_(tidy(f))) continue;
     return pathParts[i];
   }
   return null;
@@ -356,8 +364,10 @@ function parseName(fileName, pathParts) {
 
   if (episode !== null) {
     var titleRaw = tidy(cutAtJunk(base.slice(0, epIndex)));
+    if (onlyJunk_(titleRaw)) titleRaw = ''; // "[1080p] S01E01" → pakai folder
     var year = null;
     var fy = findYear(titleRaw);
+    if (fy && fy.index === 0 && /^(?:19|20)\d{2}$/.test(titleRaw)) fy = null; // judul hanya tahun: "1923 S01E01"
     if (fy) { year = fy.year; titleRaw = tidy(titleRaw.slice(0, fy.index)); }
     if (!titleRaw) {
       var folder = nearestTitleFolder(pathParts);
@@ -365,6 +375,7 @@ function parseName(fileName, pathParts) {
         year = year !== null ? year : folderYear(folder);
         titleRaw = tidy(cutAtJunk(folder.replace(/\(((?:19|20)\d{2})\)/, ' ')));
         var fy2 = findYear(titleRaw);
+        if (fy2 && fy2.index === 0 && /^(?:19|20)\d{2}$/.test(titleRaw)) fy2 = null; // folder "1923 [Season 1-2]", "1992 (2024)"
         if (fy2) { year = year !== null ? year : fy2.year; titleRaw = tidy(titleRaw.slice(0, fy2.index)); }
       }
     }
@@ -427,6 +438,7 @@ function parseName(fileName, pathParts) {
   var fy3 = findYear(work);
   if (fy3) { yr = fy3.year; work = work.slice(0, fy3.index); }
   var title = tidy(cutAtJunk(work));
+  if (onlyJunk_(title)) title = ''; // "1080p.mkv" → pakai folder
   // bagian satu acara: "… Day 1", "… Disc 02", "… D3", "… CD1" → satu judul dengan beberapa file ("Part 2" tidak, itu sering film lain)
   var dayless = tidy(title.replace(/\s+(?:day|disc|disk|cd|d)\s?\d{1,2}$/i, ''));
   if (dayless) title = dayless;

@@ -108,6 +108,15 @@ const cases = [
   ['Show 768p S01E02.mkv', [], { type: 'series', title: 'Show', episode: 2 }],
   ['07 S01E03.mkv', ['Drama', 'Hidden Love'], { type: 'series', title: 'Hidden Love', episode: 3 }],
   ['Another Sky Saito Asuka English Subtitles.mp4', [], { type: 'movie', title: 'Another Sky Saito Asuka' }],
+  // dari sheet Skipped
+  ['1923 S01E04.mkv', ['Series', '1923 [Season 1-2] [DigitalDrive]', 'Season 1'], { type: 'series', title: '1923', season: 1, episode: 4 }],
+  ['E07 - A Dream and a Memory.mkv', ['Series', '1923 [Season 1-2] [DigitalDrive]', 'Season 2'], { type: 'series', title: '1923', season: 2, episode: 7 }],
+  ['E06 - I Did What I Was Told.mkv', ['Series', '1992 (2024) [Season 1] [DigitalDrive]'], { type: 'series', title: '1992', year: 2024, episode: 6 }],
+  ['Dual 2022 [720p] [DigitalDrive].mp4', ['Hardsub Movie [DigitalDrive]', 'Dual (2022) [DigitalDrive]'], { type: 'movie', title: 'Dual', year: 2022 }],
+  ['Indo Rat Disaster 2021 [720p] [DigitalDrive].mp4', [], { type: 'movie', title: 'Indo Rat Disaster', year: 2021 }],
+  ['Movie.Title.2019.DUAL.1080p.mkv', [], { type: 'movie', title: 'Movie Title', year: 2019 }],
+  ['1080p.mkv', ['Movies', 'Inception (2010)'], { type: 'movie', title: 'Inception', year: 2010 }],
+  ['[1080p] S01E02.mkv', ['Series', 'Dark'], { type: 'series', title: 'Dark', episode: 2 }],
   ['172 Days (2023).mkv', ['Movies'], { type: 'movie', title: '172 Days', year: 2023 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
