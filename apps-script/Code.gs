@@ -332,7 +332,7 @@ function parseName(fileName, pathParts) {
   var dp = datePrefix(tidy(base));
   if (dp) {
     var show = tidy(cutAtJunk(dp.rest));
-    var cut = show.search(/\s\d{2,4}\b|\s-\s|\s*\(/);
+    var cut = show.search(/\s\d{2,4}\b|\s*#\d|\s-\s|\s*\(|\s(?:day|part|pt)\s*\d/i);
     if (cut > 0) show = tidy(show.slice(0, cut));
     if (!show) { var fd = nearestTitleFolder(pathParts); if (fd) show = tidy(cutAtJunk(fd.replace(/\(((?:19|20)\d{2})\)/, ' '))); }
     if (show) return { type: 'series', title: show, year: null, season: dp.year, episode: dp.month * 100 + dp.day, anime: fansub };
@@ -363,6 +363,8 @@ function parseName(fileName, pathParts) {
 // "Judul 01", "Judul #01", "Judul (10)", "Judul--01", "Judul - 01"
 var TRAILING_NUM = /^(.+?)(?:\s*[-_.#]+\s*|\s+)\(?(\d{1,4})\)?(?:v\d)?$/;
 // "172 Gopher Broke", "173 The Super Bowler": nomor episode di depan judul episode
+// "Judul 01 - Judul Episode"
+var EP_TITLE_NUM = /^(.+?)\s+(\d{1,4})\s+-\s+\S.*$/;
 var LEADING_NUM = /^(\d{1,4})[\s._-]+(?=\D)(.+)$/;
 // "1A Everyday…", "1B Everyday…": kode trek/varian di depan judul yang sama
 var TRACK_CODE = /^(\d{1,3})([A-Z])\s+(.+)$/;
@@ -376,7 +378,8 @@ function detectNumberedEpisodes(items) {
   items.forEach(function (it) {
     var info = it.info;
     if (!info || info.type !== 'movie' || info.year) return;
-    var m = String(info.title).match(TRAILING_NUM);
+    var t = String(info.title).replace(/\s+(?:480|576|720|1080|2160)$/, ''); // "Judul--12 720"
+    var m = t.match(EP_TITLE_NUM) || t.match(TRAILING_NUM);
     if (!m) return;
     var prefix = tidy(m[1]);
     if (!prefix) return;
@@ -422,6 +425,31 @@ function detectNumberedEpisodes(items) {
     g.forEach(function (x) {
       var sp = seasonFromPath(x.it.parts || []);
       x.it.info = { type: 'series', title: ts.title, year: showYear, season: ts.season !== null ? ts.season : (sp !== null ? sp : 1), episode: x.num, anime: !!x.it.info.anime };
+      changed++;
+    });
+  });
+
+  // (d) Nama file hanya angka ("410.mp4", "411.mp4") di folder judul → episode serial bernama folder.
+  var bare = {};
+  items.forEach(function (it) {
+    var info = it.info;
+    if (!info || info.type !== 'movie' || info.year) return;
+    var m = String(info.title).match(/^#?(\d{1,4})$/);
+    if (!m) return;
+    (bare[it.parent || ''] || (bare[it.parent || ''] = [])).push({ it: it, num: Number(m[1]) });
+  });
+  Object.keys(bare).forEach(function (k) {
+    var g = bare[k], nums = {};
+    g.forEach(function (x) { nums[x.num] = 1; });
+    if (Object.keys(nums).length < 3) return;
+    var folder = nearestTitleFolder(g[0].it.parts || []);
+    if (!folder) return;
+    var show = tidy(cutAtJunk(folder.replace(/\(((?:19|20)\d{2})\)/, ' ')));
+    if (!show) return;
+    var ts = splitTitleSeason(show);
+    g.forEach(function (x) {
+      var sp = seasonFromPath(x.it.parts || []);
+      x.it.info = { type: 'series', title: ts.title, year: folderYear(folder), season: ts.season !== null ? ts.season : (sp !== null ? sp : 1), episode: x.num, anime: !!x.it.info.anime };
       changed++;
     });
   });

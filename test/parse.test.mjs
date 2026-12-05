@@ -46,6 +46,14 @@ const cases = [
   ['180212 Nogizaka Koujichuu 142.mp4', [], { type: 'series', title: 'Nogizaka Koujichuu', season: 2018, episode: 212 }],
   ['180107 Nogizaka46 Eigo (Nogi Eigo) New Year SP Nokehi.mp4', [], { type: 'series', title: 'Nogizaka46 Eigo', season: 2018, episode: 107 }],
   ['180304 AKB48 Team 8 Zenkoku Tour - Toyama (GYAO! ver - Main).mp4', [], { type: 'series', title: 'AKB48 Team 8 Zenkoku Tour', season: 2018, episode: 304 }],
+  ['220514 Nogizaka46 10th YEAR BIRTHDAY LIVE DAY1 mp4-muxed.mp4', [], { type: 'series', title: 'Nogizaka46 10th YEAR BIRTHDAY LIVE', season: 2022, episode: 514 }],
+  ['220515 Nogizaka46 10th YEAR BIRTHDAY LIVE DAY2 mp4-muxed.mp4', [], { type: 'series', title: 'Nogizaka46 10th YEAR BIRTHDAY LIVE', episode: 515 }],
+  ['220322 Nogizaka46 11th Year Birthday LIVE.mp4', [], { type: 'series', title: 'Nogizaka46 11th Year Birthday LIVE', season: 2022, episode: 322 }],
+  ['220831 Tokyo performance Jingu Baseball Stadium Day3.mp4', [], { type: 'series', title: 'Tokyo performance Jingu Baseball Stadium' }],
+  ['220109 Sokosaku 63.mp4', [], { type: 'series', title: 'Sokosaku', episode: 109 }],
+  ['250112 Soko Magattara, Sakurazaka #217.mp4', [], { type: 'series', title: 'Soko Magattara, Sakurazaka', season: 2025, episode: 112 }],
+  ['250331 Soko Magattara, Sakurazaka #228 Lemino (1).mp4', [], { type: 'series', title: 'Soko Magattara, Sakurazaka', episode: 331 }],
+  ['250209 Sakurazaka46『Chokosaku』#44 (1).mp4', [], { type: 'series', title: 'Sakurazaka46『Chokosaku』', episode: 209 }],
   ['172 Days (2023).mkv', ['Movies'], { type: 'movie', title: '172 Days', year: 2023 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
@@ -90,6 +98,19 @@ console.log(`parse: ${ok}/${cases.length} OK`);
   const genericOnly = mk(['10 A (2000).mkv', '11 B (2000).mkv', '12 C (2000).mkv', '13 D (2000).mkv', '14 E (2000).mkv'], 'fX', ['Movies']);
   // kode trek 1A/1B/… → satu film dengan beberapa file
   const kat = mk(['1A Everyday、カチューシャ センター上カメラVer.mp4', '1B Everyday、カチューシャ ライトカメラVer.mp4', '1C Everyday、カチューシャ センターカメラVer.mp4', '1D Everyday、カチューシャ レフトカメラVer.mp4'], 'fK', ['Music']);
+  const imagin = mk(['2022 Imagin Anime 01 - Momotaros Si Momotaro.mp4', '2022 Imagin Anime 02 - Urataros Yang Licik.mp4', '2022 Imagin Anime 03 - Cinta Pertama Kin.mp4', '2022 Imagin Anime 07 - Momotaros Si Momotarou 2.mp4'], 'fI', ['Anime']);
+  const knojo = mk(['3DKnojo--08.mkv', '3DKnojo--09.mkv', '3DKnojo--10.mkv', '3DKnojo--11.mkv', '3DKnojo--12 720.mkv'], 'fJ', ['Anime']);
+  const upin = mk(['410.mp4', '411.mp4', '412.mp4', '425.mp4'], 'fU', ['Kartun', 'Upin & Ipin']);
+  const bareGeneric = mk(['1.mp4', '2.mp4', '3.mp4'], 'fZ', ['Movies']);
+  const solo300 = mk(['300.mkv'], 'f3', ['Movies', '300 (2006)']);
+  detectNumberedEpisodes([...imagin, ...knojo, ...upin, ...bareGeneric, ...solo300]);
+  imagin.forEach((x) => assert.deepEqual([x.info.type, x.info.title], ['series', '2022 Imagin Anime']));
+  assert.deepEqual(imagin.map((x) => x.info.episode), [1, 2, 3, 7]);
+  knojo.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.episode], ['series', '3DKnojo', 8 + i]));
+  upin.forEach((x) => assert.deepEqual([x.info.type, x.info.title], ['series', 'Upin & Ipin']));
+  assert.deepEqual(upin.map((x) => x.info.episode), [410, 411, 412, 425]);
+  bareGeneric.forEach((x) => assert.notEqual(x.info.type, 'series', 'tanpa folder judul → bukan serial'));
+  assert.equal(solo300[0].info.type, 'movie');
   detectNumberedEpisodes([...marr, ...eyes, ...pp, ...numMovies, ...genericOnly, ...kat]);
   marr.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.episode], ['series', '101 Marriages', i + 1]));
   eyes.forEach((x, i) => assert.deepEqual([x.info.type, x.info.title, x.info.episode], ['series', '11Eyes', i + 1]));
