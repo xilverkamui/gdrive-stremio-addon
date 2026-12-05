@@ -54,6 +54,17 @@ const cases = [
   ['250112 Soko Magattara, Sakurazaka #217.mp4', [], { type: 'series', title: 'Soko Magattara, Sakurazaka', season: 2025, episode: 112 }],
   ['250331 Soko Magattara, Sakurazaka #228 Lemino (1).mp4', [], { type: 'series', title: 'Soko Magattara, Sakurazaka', episode: 331 }],
   ['250209 Sakurazaka46『Chokosaku』#44 (1).mp4', [], { type: 'series', title: 'Sakurazaka46『Chokosaku』', episode: 209 }],
+  ['Asuka_High_School_March!_S01E01_Episode_1.mp4', [], { type: 'series', title: 'Asuka High School March!', season: 1, episode: 1 }],
+  ['5 Detik & Rasa Rindu E01A.mp4', [], { type: 'series', title: '5 Detik & Rasa Rindu', episode: 1 }],
+  ['5 Detik & Rasa Rindu E01B.mp4', [], { type: 'series', title: '5 Detik & Rasa Rindu', episode: 1 }],
+  ['Abyss EPS12.mp4', [], { type: 'series', title: 'Abyss', season: 1, episode: 12 }],
+  ['2020-06-16 Nogizaka Skits 01 (v2).mp4', [], { type: 'series', title: 'Nogizaka Skits', season: 2020, episode: 616 }],
+  ['2020-06-22 Nogizaka Skits 02.mp4', [], { type: 'series', title: 'Nogizaka Skits', season: 2020, episode: 622 }],
+  ['Ataru SP 1.mp4', [], { type: 'series', title: 'Ataru', season: 0, episode: 1 }],
+  ['Ataru SP2.mp4', [], { type: 'series', title: 'Ataru', season: 0, episode: 2 }],
+  ['01) Strike Witches Operation Victory Arrow 02.mkv', [], { type: 'movie', title: 'Strike Witches Operation Victory Arrow 02' }],
+  ['Accel World Infinite Burst BD 360p.mp4', [], { type: 'movie', title: 'Accel World Infinite Burst' }],
+  ["A Nightmare on Elm Street 2 - Freddy's Revenge.mkv", ['Movies'], { type: 'movie' }],
   ['172 Days (2023).mkv', ['Movies'], { type: 'movie', title: '172 Days', year: 2023 }],
   // jangan salah deteksi
   ['Star Wars Episode 1 The Phantom Menace (1999).mkv', ['Movies'], { type: 'movie' }],
@@ -103,6 +114,15 @@ console.log(`parse: ${ok}/${cases.length} OK`);
   const upin = mk(['410.mp4', '411.mp4', '412.mp4', '425.mp4'], 'fU', ['Kartun', 'Upin & Ipin']);
   const bareGeneric = mk(['1.mp4', '2.mp4', '3.mp4'], 'fZ', ['Movies']);
   const solo300 = mk(['300.mkv'], 'f3', ['Movies', '300 (2006)']);
+  const akane = mk(['Akaneiro Saka--01 72.mp4', 'Akaneiro Saka--02 72.mp4', 'Akaneiro Saka--03 72.mp4', 'Akaneiro Saka--12 End 72.mp4'], 'fAk', ['Anime']);
+  const akb = mk(['AKB48 01 72.mp4', 'AKB48 02 72.mp4', 'AKB48 03 72.mp4'], 'fAkb', []);
+  const sw = mk(['01) Strike Witches Operation Victory Arrow 01.mkv', '02) Strike Witches Operation Victory Arrow 02.mkv', '03) Strike Witches Operation Victory Arrow 03.mkv'], 'fSw', ['Anime']);
+  const elm = mk(["A Nightmare on Elm Street 2 - Freddy's Revenge.mkv", 'A Nightmare on Elm Street 3 - Dream Warriors.mkv', 'A Nightmare on Elm Street 4 - The Dream Master.mkv', 'A Nightmare on Elm Street 5 - The Dream Child.mkv', 'A Nightmare on Elm Street 6 - Something.mkv'], 'fElm', ['Movies']);
+  detectNumberedEpisodes([...akane, ...akb, ...sw, ...elm]);
+  assert.deepEqual(akane.map((x) => [x.info.type, x.info.title, x.info.episode]), [['series', 'Akaneiro Saka', 1], ['series', 'Akaneiro Saka', 2], ['series', 'Akaneiro Saka', 3], ['series', 'Akaneiro Saka', 12]]);
+  assert.deepEqual(akb.map((x) => [x.info.title, x.info.episode]), [['AKB48', 1], ['AKB48', 2], ['AKB48', 3]]);
+  assert.deepEqual(sw.map((x) => [x.info.type, x.info.title, x.info.episode]), [['series', 'Strike Witches Operation Victory Arrow', 1], ['series', 'Strike Witches Operation Victory Arrow', 2], ['series', 'Strike Witches Operation Victory Arrow', 3]]);
+  elm.forEach((x) => assert.equal(x.info.type, 'movie', 'sekuel film "Judul N - Subjudul" tetap film'));
   detectNumberedEpisodes([...imagin, ...knojo, ...upin, ...bareGeneric, ...solo300]);
   imagin.forEach((x) => assert.deepEqual([x.info.type, x.info.title], ['series', '2022 Imagin Anime']));
   assert.deepEqual(imagin.map((x) => x.info.episode), [1, 2, 3, 7]);

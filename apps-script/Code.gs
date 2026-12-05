@@ -189,7 +189,7 @@ function bucketKey(id) {
 // ---------------------------------------------------------------------
 // 1. PARSER nama file → { type, title, year, season, episode }
 // ---------------------------------------------------------------------
-var JUNK = /\b(480p|576p|720p|1080p|1080i|2160p|4k|uhd|hdr10?|dv|bluray|blu-ray|bdrip|brrip|webrip|web-dl|webdl|web|hdrip|hdtv|dvdrip|dvd|remux|x264|x265|h264|h265|hevc|avc|10bit|8bit|aac|ac3|eac3|dd5|ddp5|dts|atmos|truehd|flac|amzn|nf|dsnp|hmax|repack|proper|extended|unrated|internal|multi|dual|sub|subs|indo|esub|hc)\b/i;
+var JUNK = /\b(240p|360p|bd|480p|576p|720p|1080p|1080i|2160p|4k|uhd|hdr10?|dv|bluray|blu-ray|bdrip|brrip|webrip|web-dl|webdl|web|hdrip|hdtv|dvdrip|dvd|remux|x264|x265|h264|h265|hevc|avc|10bit|8bit|aac|ac3|eac3|dd5|ddp5|dts|atmos|truehd|flac|amzn|nf|dsnp|hmax|repack|proper|extended|unrated|internal|multi|dual|sub|subs|indo|esub|hc)\b/i;
 var GENERIC_FOLDER = /^(movies?|films?|series|tv|tv shows?|shows?|serial|drama|anime|cartoons?|kartun|kids|new|baru|download|downloads|video|videos|complete|season[ ._-]*\d+|s\d{1,2}|specials?|extras?|subs?|subtitles?|sample)$/i;
 var EP_PATTERNS = [
   /\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?E?\d{1,3})?\b/i,
@@ -259,9 +259,9 @@ function splitTitleSeason(title) {
 // Tanggal tayang di awal nama episode, mis. "081001 AKBINGO!" (YYMMDD) atau "20081001 Show" (YYYYMMDD).
 // Dibuang dari judul serial supaya semua episode masuk satu judul.
 function datePrefix(t) {
-  var m = String(t).match(/^(\d{6}|\d{8})[\s._-]+(?=\S)/);
+  var m = String(t).match(/^(\d{6}|\d{8}|(?:19|20)\d{2}[-.]\d{2}[-.]\d{2})[\s._-]+(?=\S)/);
   if (!m) return null;
-  var d = m[1], y, mm, dd;
+  var d = m[1].replace(/[-.]/g, ''), y, mm, dd;
   if (d.length === 8) { if (!/^(19|20)/.test(d)) return null; y = Number(d.slice(0, 4)); mm = Number(d.slice(4, 6)); dd = Number(d.slice(6, 8)); }
   else { y = Number(d.slice(0, 2)); y += y >= 50 ? 1900 : 2000; mm = Number(d.slice(2, 4)); dd = Number(d.slice(4, 6)); }
   if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
@@ -272,7 +272,8 @@ function stripDatePrefix(t) { var d = datePrefix(t); return d ? d.rest : t; }
 
 function parseName(fileName, pathParts) {
   pathParts = pathParts || [];
-  var base = stripExt(fileName);
+  // "_" dianggap spasi (supaya "Judul_S01E01" terbaca), dan nomor urut "01) " di depan dibuang
+  var base = stripExt(fileName).replace(/_/g, ' ').replace(/^\s*\d{1,3}\)\s+(?=\S)/, '');
   var season = null, episode = null, epIndex = -1, animeStyle = false;
   var i, m;
   for (i = 0; i < EP_PATTERNS.length; i++) {
@@ -292,9 +293,9 @@ function parseName(fileName, pathParts) {
     //  - bentuk rapat "E01", "ep01", "Ep.05" (≥2 digit) → selalu episode, walau ada tahun/tanggal di nama
     //  - bentuk longgar "Ep 5", "Episode 12", "E 3" → episode hanya jika nama tidak memuat tahun
     //    (supaya "Star Wars Episode 1 ... (1999)" tetap film)
-    m = base.match(/\b(?:ep|e)\.?(\d{2,4})\b/i);
+    m = base.match(/\b(?:eps|ep|e)\.?(\d{2,4})[a-d]?\b/i);
     if (!m) {
-      m = base.match(/\b(?:episode|ep|e)[ ._-]*(\d{1,4})\b/i);
+      m = base.match(/\b(?:episode|eps|ep|e)[ ._-]*(\d{1,4})\b/i);
       if (m && !(pathHint || !findYear(base))) m = null;
     }
     if (m) { season = seasonFromPath(pathParts); episode = Number(m[1]); epIndex = m.index; }
@@ -338,6 +339,10 @@ function parseName(fileName, pathParts) {
     if (show) return { type: 'series', title: show, year: null, season: dp.year, episode: dp.month * 100 + dp.day, anime: fansub };
   }
 
+  // Spesial: "Ataru SP 1", "Ataru SP1", "Judul OVA 2" → serial, season 0 (spesial)
+  var spm = tidy(cutAtJunk(base)).match(/^(.+?)\s+(?:SP|Special|OVA|OAD)\s?(\d{1,2})$/i);
+  if (spm && !findYear(base)) return { type: 'series', title: tidy(spm[1]), year: null, season: 0, episode: Number(spm[2]), anime: fansub };
+
   var work = base, yr = null;
   var fy3 = findYear(work);
   if (fy3) { yr = fy3.year; work = work.slice(0, fy3.index); }
@@ -361,7 +366,8 @@ function parseName(fileName, pathParts) {
 //   - minimal 3 nomor berbeda dengan awalan judul yang sama di folder yang sama, dan
 //   - ada nomor berawalan nol (01, 002) ATAU minimal 5 nomor berbeda.
 // "Judul 01", "Judul #01", "Judul (10)", "Judul--01", "Judul - 01"
-var TRAILING_NUM = /^(.+?)(?:\s*[-_.#]+\s*|\s+)\(?(\d{1,4})\)?(?:v\d)?$/;
+// boleh diikuti 1–2 kata pendek yang bukan bagian judul: "Akaneiro Saka--01 72", "Judul--12 End 72"
+var TRAILING_NUM = /^(.+?)(?:\s*[-_.#]+\s*|\s+)\(?(\d{1,4})\)?(?:v\d)?(?:\s+[^\s\d][^\s]{0,5}|\s+\d{1,3}){0,2}$/;
 // "172 Gopher Broke", "173 The Super Bowler": nomor episode di depan judul episode
 // "Judul 01 - Judul Episode"
 var EP_TITLE_NUM = /^(.+?)\s+(\d{1,4})\s+-\s+\S.*$/;
@@ -379,19 +385,21 @@ function detectNumberedEpisodes(items) {
     var info = it.info;
     if (!info || info.type !== 'movie' || info.year) return;
     var t = String(info.title).replace(/\s+(?:480|576|720|1080|2160)$/, ''); // "Judul--12 720"
-    var m = t.match(EP_TITLE_NUM) || t.match(TRAILING_NUM);
+    var m = t.match(EP_TITLE_NUM), strict = !!m; // "Judul 01 - Judul Episode": wajib nomor berawalan nol
+    if (!m) m = t.match(TRAILING_NUM);
     if (!m) return;
     var prefix = tidy(m[1]);
     if (!prefix) return;
     var k = (it.parent || '') + '|' + normTitle(prefix);
-    (groups[k] || (groups[k] = [])).push({ it: it, prefix: prefix, num: m[2] });
+    (groups[k] || (groups[k] = [])).push({ it: it, prefix: prefix, num: m[2], strict: strict });
   });
   var changed = 0;
   Object.keys(groups).forEach(function (k) {
     var g = groups[k], nums = {}, padded = false;
-    g.forEach(function (x) { nums[Number(x.num)] = 1; if (x.num.length >= 2 && x.num.charAt(0) === '0') padded = true; });
+    var strictAll = true;
+    g.forEach(function (x) { nums[Number(x.num)] = 1; if (x.num.length >= 2 && x.num.charAt(0) === '0') padded = true; if (!x.strict) strictAll = false; });
     var distinct = Object.keys(nums).length;
-    if (distinct < 3 || (!padded && distinct < 5)) return;
+    if (distinct < 3 || (!padded && (distinct < 5 || strictAll))) return;
     g.forEach(function (x) {
       var ts = splitTitleSeason(x.prefix);
       var season = ts.season !== null ? ts.season : (seasonFromPath(x.it.parts || []) !== null ? seasonFromPath(x.it.parts || []) : 1);
