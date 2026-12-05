@@ -256,6 +256,19 @@ function splitTitleSeason(title) {
   return { title: t, season: n };
 }
 
+// Tanggal tayang di awal nama episode, mis. "081001 AKBINGO!" (YYMMDD) atau "20081001 Show" (YYYYMMDD).
+// Dibuang dari judul serial supaya semua episode masuk satu judul.
+function stripDatePrefix(t) {
+  var m = String(t).match(/^(\d{6}|\d{8})[\s._-]+(?=\S)/);
+  if (!m) return t;
+  var d = m[1], mm, dd;
+  if (d.length === 8) { if (!/^(19|20)/.test(d)) return t; mm = Number(d.slice(4, 6)); dd = Number(d.slice(6, 8)); }
+  else { mm = Number(d.slice(2, 4)); dd = Number(d.slice(4, 6)); }
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return t;
+  var rest = tidy(t.slice(m[0].length));
+  return rest || t;
+}
+
 function parseName(fileName, pathParts) {
   pathParts = pathParts || [];
   var base = stripExt(fileName);
@@ -272,6 +285,18 @@ function parseName(fileName, pathParts) {
     var s = seasonFromPath(pathParts);
     if (m && s !== null) { season = s; episode = Number(m[1]); epIndex = m.index; }
     else if (m && fansub) { season = null; episode = Number(m[1]); epIndex = m.index; animeStyle = true; }
+  }
+  if (episode === null) {
+    // Tanpa folder Season:
+    //  - bentuk rapat "E01", "ep01", "Ep.05" (≥2 digit) → selalu episode, walau ada tahun/tanggal di nama
+    //  - bentuk longgar "Ep 5", "Episode 12", "E 3" → episode hanya jika nama tidak memuat tahun
+    //    (supaya "Star Wars Episode 1 ... (1999)" tetap film)
+    m = base.match(/\b(?:ep|e)\.?(\d{2,4})\b/i);
+    if (!m) {
+      m = base.match(/\b(?:episode|ep|e)[ ._-]*(\d{1,4})\b/i);
+      if (m && !(pathHint || !findYear(base))) m = null;
+    }
+    if (m) { season = seasonFromPath(pathParts); episode = Number(m[1]); epIndex = m.index; }
   }
   if (episode === null && (fansub || pathHint)) {
     m = base.match(ANIME_DASH_EP);
@@ -293,6 +318,7 @@ function parseName(fileName, pathParts) {
         if (fy2) { year = year !== null ? year : fy2.year; titleRaw = tidy(titleRaw.slice(0, fy2.index)); }
       }
     }
+    titleRaw = stripDatePrefix(titleRaw);
     if (!titleRaw) return { type: 'unknown', reason: 'judul serial tidak ditemukan' };
     var ts = splitTitleSeason(titleRaw);
     titleRaw = ts.title;
@@ -314,6 +340,41 @@ function parseName(fileName, pathParts) {
   }
   if (!title) return { type: 'unknown', reason: 'judul film tidak ditemukan' };
   return { type: 'movie', title: title, year: yr, anime: fansub };
+}
+
+// File tanpa penanda episode yang jelas, mis. "07-Ghost 01.mkv", "07-Ghost 02.mkv", terbaca sebagai film
+// "07-Ghost 01", "07-Ghost 02", dst. Jika beberapa "film" tanpa tahun di folder yang sama hanya berbeda
+// nomor di akhir judul, anggap itu episode satu serial.
+// Syarat (supaya "Apollo 13" atau "Ocean's 11/12/13" tetap film):
+//   - minimal 3 nomor berbeda dengan awalan judul yang sama di folder yang sama, dan
+//   - ada nomor berawalan nol (01, 002) ATAU minimal 5 nomor berbeda.
+var TRAILING_NUM = /^(.*\S)\s+#?(\d{1,4})(?:v\d)?$/;
+function detectNumberedEpisodes(items) {
+  var groups = {};
+  items.forEach(function (it) {
+    var info = it.info;
+    if (!info || info.type !== 'movie' || info.year) return;
+    var m = String(info.title).match(TRAILING_NUM);
+    if (!m) return;
+    var prefix = tidy(m[1]);
+    if (!prefix) return;
+    var k = (it.parent || '') + '|' + normTitle(prefix);
+    (groups[k] || (groups[k] = [])).push({ it: it, prefix: prefix, num: m[2] });
+  });
+  var changed = 0;
+  Object.keys(groups).forEach(function (k) {
+    var g = groups[k], nums = {}, padded = false;
+    g.forEach(function (x) { nums[Number(x.num)] = 1; if (x.num.length >= 2 && x.num.charAt(0) === '0') padded = true; });
+    var distinct = Object.keys(nums).length;
+    if (distinct < 3 || (!padded && distinct < 5)) return;
+    g.forEach(function (x) {
+      var ts = splitTitleSeason(x.prefix);
+      var season = ts.season !== null ? ts.season : (seasonFromPath(x.it.parts || []) !== null ? seasonFromPath(x.it.parts || []) : 1);
+      x.it.info = { type: 'series', title: ts.title, year: null, season: season, episode: Number(x.num), anime: !!x.it.info.anime };
+      changed++;
+    });
+  });
+  return changed;
 }
 
 function normTitle(s) {
@@ -557,11 +618,16 @@ function stageGroup_(st, ctx) {
   var groups = {};
   var skipped = [];
   var fileRows = [];
+  var items = [];
   raw.forEach(function (r) {
     if (r[2] === 'folder') return;
     var parts = [], p = r[5], guard = 0;
     while (p && folders[p] && guard++ < 40) { parts.unshift(folders[p].name); p = folders[p].parent; }
-    var info = parseName(String(r[1]), parts);
+    items.push({ r: r, parts: parts, parent: r[5], info: parseName(String(r[1]), parts) });
+  });
+  detectNumberedEpisodes(items);
+  items.forEach(function (it) {
+    var r = it.r, parts = it.parts, info = it.info;
     if (info.type === 'unknown') { skipped.push([r[0], r[1], parts.join(' / '), info.reason]); return; }
     var hint = animeRe.test(r[6] + ' ' + parts.join(' ')) || !!info.anime;
     var key = info.type === 'movie' ? 'movie|' + normTitle(info.title) + '|' + (info.year || '') : 'series|' + normTitle(info.title);
