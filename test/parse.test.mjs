@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseName, detectNumberedEpisodes } from './load.mjs';
+import { parseName, detectNumberedEpisodes, fillMissingYears } from './load.mjs';
 
 const cases = [
   // [fileName, pathParts, expected subset]
@@ -119,4 +119,21 @@ console.log(`parse: ${ok}/${cases.length} OK`);
   genericOnly.forEach((x) => assert.equal(x.info.type, 'movie', 'tanpa folder judul → tetap film'));
   kat.forEach((x) => assert.deepEqual([x.info.type, x.info.title], ['movie', 'Everyday、カチューシャ']));
   console.log('episode bernomor dari file sejenis: OK');
+}
+
+// ---------- tahun yang hilang diisi dari file lain dengan judul sama ----------
+{
+  const mk = (n, parent = 'p') => ({ parent, parts: [], info: parseName(n, ['Movies']) });
+  const items = [
+    mk('99 Nama Cinta.mp4'), mk('99 Nama Cinta (2019).mp4'),
+    mk('Adopt A Highway.mkv'), mk('Adopt.A.Highway.2019.1080p.mkv'),
+    mk('Dune.mkv'), mk('Dune (1984).mkv'), mk('Dune (2021).mkv'), // remake → tetap tanpa tahun
+    mk('99 Cahaya di Langit Eropa - Part 2.mp4'), mk('99 Cahaya di Langit Eropa (2013).mp4'),
+  ];
+  fillMissingYears(items);
+  assert.equal(items[0].info.year, 2019);
+  assert.equal(items[2].info.year, 2019);
+  assert.equal(items[4].info.year, null, 'beberapa tahun → tidak diisi');
+  assert.equal(items[7].info.year, null, 'Part 2 adalah judul lain');
+  console.log('isi tahun yang hilang: OK');
 }

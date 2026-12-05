@@ -475,6 +475,25 @@ function detectNumberedEpisodes(items) {
   return changed;
 }
 
+// Film yang sama kadang ada versi bertahun dan tanpa tahun ("99 Nama Cinta" dan "99 Nama Cinta (2019)").
+// Jika untuk judul yang sama hanya ada SATU tahun, file tanpa tahun ikut memakai tahun itu.
+// Jika ada beberapa tahun (remake), file tanpa tahun dibiarkan.
+function fillMissingYears(items) {
+  var years = {};
+  items.forEach(function (it) {
+    var info = it.info;
+    if (info && info.type === 'movie' && info.year) (years[normTitle(info.title)] || (years[normTitle(info.title)] = {}))[info.year] = 1;
+  });
+  var n = 0;
+  items.forEach(function (it) {
+    var info = it.info;
+    if (!info || info.type !== 'movie' || info.year) return;
+    var ys = Object.keys(years[normTitle(info.title)] || {});
+    if (ys.length === 1) { info.year = Number(ys[0]); n++; }
+  });
+  return n;
+}
+
 function normTitle(s) {
   return String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
@@ -744,6 +763,7 @@ function stageGroup_(st, ctx) {
     items.push({ r: r, parts: parts, parent: r[5], info: parseName(String(r[1]), parts) });
   });
   detectNumberedEpisodes(items);
+  fillMissingYears(items);
   items.forEach(function (it) {
     var r = it.r, parts = it.parts, info = it.info;
     if (info.type === 'unknown') { skipped.push([r[0], r[1], parts.join(' / '), info.reason]); return; }
