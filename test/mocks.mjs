@@ -34,11 +34,18 @@ export function makeSheetApp() {
     insertSheet: (n) => (sheets[n] = mkSheet(n)),
   };
   const alerts = [];
+  const confirm = { answer: 'YES', asked: [] };
+  const Button = { YES: 'YES', NO: 'NO' };
   return {
-    sheets, alerts,
+    sheets, alerts, confirm,
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss,
-      getUi: () => ({ alert: (m) => alerts.push(m), createMenu: () => { const m = { addItem: () => m, addSeparator: () => m, addToUi: () => m }; return m; } }),
+      getUi: () => ({
+        Button, ButtonSet: { YES_NO: 'YES_NO' },
+        // alert(pesan) → info; alert(judul, pesan, ButtonSet) → konfirmasi, jawabannya dari confirm.answer
+        alert: (a, b, c) => { if (c) { confirm.asked.push(b); return confirm.answer; } alerts.push(a); return Button.YES; },
+        createMenu: () => { const m = { addItem: () => m, addSeparator: () => m, addToUi: () => m }; return m; },
+      }),
     },
   };
 }

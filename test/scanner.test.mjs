@@ -39,6 +39,12 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.deepEqual(fr.f.map((f) => f[5]), [5, 6]);
   assert.ok(env.kv['names:movie'].includes('inception\tgd_tmdbmovie_27205\tInception\t2010'));
   assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series|anime|animemovie):\d+|names:(movie|series|anime|animemovie)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
+  // sheet Titles: bahasa asli dari TMDB/AniList
+  const tdata = env.sheetApp.sheets.Titles.data;
+  assert.equal(tdata[0].at(-1), 'lang');
+  const L = tdata[0].indexOf('lang');
+  assert.equal(tdata.find((r) => r[0] === 'movie|inception|2010')[L], 'en');
+  assert.equal(tdata.find((r) => String(r[0]).startsWith('series|sousou no frieren'))[L], 'ja');
   // sheet Files: nama shared drive dan path folder
   const fdata = env.sheetApp.sheets.Files.data;
   assert.deepEqual(fdata[0].slice(9, 11), ['drive_name', 'path']);
@@ -377,6 +383,21 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.equal(c.s.getState_().stage, 'idle');
   assert.equal(c.env.sheetApp.sheets.Status.data[1][1], 'idle');
   console.log('proses ulang saat lookup + kunci menu OK');
+}
+
+// ---------- 6k. Mulai scan penuh minta konfirmasi ----------
+{
+  const c = setup({ SKIP_PUBLISH: 'true' });
+  c.env.sheetApp.confirm.answer = 'NO';
+  c.s.menuStart();
+  assert.equal(c.s.getState_().stage || 'idle', 'idle', 'ditolak → tidak mulai');
+  assert.equal(c.env.log.driveList, 0);
+  assert.ok(c.env.sheetApp.confirm.asked[0].includes('Proses ulang dari data Raw'));
+  assert.ok(c.env.sheetApp.alerts.at(-1).includes('Dibatalkan'));
+  c.env.sheetApp.confirm.answer = 'YES';
+  c.s.menuStart();
+  assert.notEqual(c.s.getState_().stage || 'idle', 'idle', 'disetujui → scan dimulai');
+  console.log('konfirmasi Mulai scan penuh OK');
 }
 
 // ---------- 7. DRIVES kosong & menu ----------
