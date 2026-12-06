@@ -1205,6 +1205,8 @@ function parseOverride_(s) {
   return null;
 }
 
+var TMDB_MISS_YEAR = 'tmdb-miss-year';
+var TMDB_MISS_ALL = 'tmdb-miss';
 function stageLookup_(st, ctx) {
   var sh = sheet_('Titles', TITLE_COLS);
   var rows = readAll_(sh, TITLE_COLS.length);
@@ -1256,10 +1258,15 @@ function stageLookup_(st, ctx) {
   save();
 
   // (b) pencarian otomatis
-  var tmdbQueue = [], animeQueue = [], fallbackTmdb = [];
+  // Penanda di kolom checked_at untuk judul yang masih 'pending' supaya TMDB tidak dicari ulang tiap eksekusi:
+  //   TMDB_MISS_YEAR = pencarian dengan tahun sudah gagal (tinggal tanpa tahun)
+  //   TMDB_MISS_ALL  = semua pencarian TMDB gagal (tinggal AniList)
+  var tmdbQueue = [], animeQueue = [], fallbackTmdb = [], needNoYearPre = [];
   rest.forEach(function (i) {
-    var r = rows[i];
+    var r = rows[i], mark = String(r[T.checked_at] || '');
     if (animeKeys[r[T.key]]) animeQueue.push(i);
+    else if (mark === TMDB_MISS_ALL) animeQueue.push(i);
+    else if (mark === TMDB_MISS_YEAR) needNoYearPre.push(i);
     else tmdbQueue.push(i);
   });
 
@@ -1288,12 +1295,15 @@ function stageLookup_(st, ctx) {
       var kind = rw[T.kind] === 'movie' ? 'movie' : 'tv';
       var hit = tmdbPick_(JSON.parse(resps[k].getContentText()).results, rw[T.guess_title], Number(rw[T.guess_year]) || null, kind);
       if (hit) apply(ri, hit);
-      else tmdbMiss.push(ri);
+      else {
+        tmdbMiss.push(ri);
+        rw[T.checked_at] = rw[T.guess_year] ? TMDB_MISS_YEAR : TMDB_MISS_ALL; dirty = true;
+      }
     }
     save();
   }
   // tanpa tahun jika sebelumnya miss dengan tahun; sisanya → AniList sebagai cadangan
-  var needNoYear = tmdbMiss.filter(function (i) { return rows[i][T.guess_year]; });
+  var needNoYear = needNoYearPre.concat(tmdbMiss.filter(function (i) { return rows[i][T.guess_year]; }));
   var noYearDone = {};
   p = 0;
   while (p < needNoYear.length && !stopReason) {
@@ -1316,12 +1326,13 @@ function stageLookup_(st, ctx) {
       var h2 = tmdbPick_(JSON.parse(resps2[k2].getContentText()).results, rw2[T.guess_title], null, rw2[T.kind] === 'movie' ? 'movie' : 'tv');
       noYearDone[ri2] = true;
       if (h2) apply(ri2, h2);
+      else { rw2[T.checked_at] = TMDB_MISS_ALL; dirty = true; }
     }
     save();
   }
   // yang masih belum cocok di TMDB → coba AniList (kecuali kita berhenti karena kuota/waktu)
-  tmdbMiss.forEach(function (i) {
-    if (rows[i][T.status] === 'pending' && (noYearDone[i] || !rows[i][T.guess_year])) animeQueue.push(i);
+  tmdbMiss.concat(needNoYearPre).forEach(function (i) {
+    if (rows[i][T.status] === 'pending' && String(rows[i][T.checked_at]) === TMDB_MISS_ALL) animeQueue.push(i);
   });
 
   var sleepMs = Number(cfg('ANILIST_SLEEP_MS', 2400));
@@ -1356,7 +1367,8 @@ function stageLookup_(st, ctx) {
 
   // jika TMDB sudah miss total (tanpa AniList sempat dicoba karena berhenti), biarkan 'pending' agar dilanjutkan
   var left = rows.filter(function (r) { return r[T.status] === 'pending'; }).length;
-  st.pending = left; st.lastStop = stopReason;
+  var waitAni = rows.filter(function (r) { return r[T.status] === 'pending' && (String(r[T.checked_at]) === TMDB_MISS_ALL || animeKeys[r[T.key]]); }).length;
+  st.pending = left; st.pendingAniList = waitAni; st.lastStop = stopReason;
   var skip = skipPublish_();
   if (left === 0) { st.stage = skip ? 'idle' : 'publish'; st.waitPublish = false; if (skip) st.finishedAt = new Date().toISOString(); }
   setState_(st);
@@ -1364,7 +1376,7 @@ function stageLookup_(st, ctx) {
     var unm = rows.filter(function (r) { return r[T.status] === 'unmatched'; }).length;
     notify_('Scan selesai', 'Scan selesai (SKIP_PUBLISH aktif).\nJudul: ' + rows.length + '\nBelum cocok: ' + unm + '\nHasil ada di sheet Titles dan Files, belum dikirim ke Cloudflare.');
   }
-  writeStatus_(left === 0 ? (skip ? 'SELESAI (SKIP_PUBLISH aktif): hasil ada di sheet Titles dan Files, belum dikirim ke Cloudflare.' : 'Pencocokan selesai. Mengirim ke Cloudflare…') : 'Pencocokan berjalan: sisa ' + left + ' judul' + (stopReason ? ' (jeda: ' + stopReason + ')' : '') + '.');
+  writeStatus_(left === 0 ? (skip ? 'SELESAI (SKIP_PUBLISH aktif): hasil ada di sheet Titles dan Files, belum dikirim ke Cloudflare.' : 'Pencocokan selesai. Mengirim ke Cloudflare…') : 'Pencocokan berjalan: sisa ' + left + ' judul (' + (left - waitAni) + ' antre TMDB, ' + waitAni + ' antre AniList)' + (stopReason ? ' (jeda: ' + stopReason + ')' : '') + '.');
   if (anilistBlocked) Utilities.sleep(Math.min(60000, Math.max(0, timeLeft_(ctx) - 5000)));
 }
 
@@ -1377,7 +1389,7 @@ function applyOverrides() {
   var rows = readAll_(sh, TITLE_COLS.length);
   var n = 0;
   rows.forEach(function (r) {
-    if (String(r[T.override] || '') !== String(r[T.applied_override] || '')) { r[T.status] = 'pending'; n++; }
+    if (String(r[T.override] || '') !== String(r[T.applied_override] || '')) { r[T.status] = 'pending'; r[T.checked_at] = ''; n++; }
   });
   if (!n) { alert_('Tidak ada override baru di kolom "override".'); return; }
   writeAll_(sh, TITLE_COLS.length, rows);

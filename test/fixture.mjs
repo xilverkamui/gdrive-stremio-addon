@@ -54,9 +54,9 @@ export function mockAnilist() {
   };
 }
 
-export function setup(extraProps = {}) {
+export function setup(extraProps = {}, opts = {}) {
   const queries = [];
-  const env = makeEnv({ files: fakeDrives(), tmdb: mockTmdb(queries), anilist: mockAnilist() });
+  const env = makeEnv({ files: fakeDrives(), tmdb: mockTmdb(queries), anilist: opts.anilist || mockAnilist() });
   env.setProps({ TMDB_KEY: 'k', DRIVES: 'Film=DF, Serial=DS', CF_ACCOUNT_ID: 'acc', CF_KV_NAMESPACE_ID: 'ns', CF_API_TOKEN: 'tok', ...extraProps });
   const s = loadScript(env.globals);
   return { env, s, queries };

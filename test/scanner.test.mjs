@@ -400,6 +400,28 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('konfirmasi Mulai scan penuh OK');
 }
 
+// ---------- 6l. TMDB tidak dicari ulang saat judul menunggu AniList ----------
+{
+  let blocked = true;
+  const real = (await import('./fixture.mjs')).mockAnilist();
+  const anilist = (q, v) => (blocked ? { getResponseCode: () => 429, getContentText: () => '{}' } : real(q, v));
+  const c = setup({ SKIP_PUBLISH: 'true' }, { anilist });
+  c.s.startScan_(false);
+  for (let i = 0; i < 4; i++) c.s.continueScan(); // AniList menolak terus → judul TMDB-miss tetap pending
+  const missQ = (q) => c.queries.filter((x) => x.includes(q)).length;
+  const pend = titlesRows(c.env).filter((r) => r[col.status] === 'pending');
+  assert.ok(pend.length > 0, 'ada yang menunggu AniList');
+  const before = c.queries.length;
+  for (let i = 0; i < 4; i++) c.s.continueScan();
+  assert.equal(c.queries.length, before, 'tidak ada pencarian TMDB ulang untuk judul yang sudah gagal di TMDB');
+  assert.ok(String(c.env.sheetApp.sheets.Status.data[0][1]).includes('antre AniList'));
+  blocked = false;
+  runToIdle(c.s, c.env);
+  assert.equal(titlesRows(c.env).filter((r) => r[col.status] === 'pending').length, 0);
+  void missQ;
+  console.log('TMDB tidak diulang saat menunggu AniList OK');
+}
+
 // ---------- 7. DRIVES kosong & menu ----------
 {
   const env = makeEnv({ files: {} });
