@@ -249,7 +249,8 @@ export default {
     const origin = url.origin;
 
     try {
-      if (kind === 'manifest.json') return json(MANIFEST);
+      // nama addon bisa diganti lewat variabel ADDON_NAME di Cloudflare (Settings → Variables and Secrets), tanpa ubah kode
+      if (kind === 'manifest.json') return json(env.ADDON_NAME ? { ...MANIFEST, name: String(env.ADDON_NAME) } : MANIFEST);
 
       if (kind === 'status') {
         const s = await env.INDEX.get('status', 'json');

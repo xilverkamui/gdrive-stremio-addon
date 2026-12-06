@@ -27,6 +27,10 @@ const man = await j('/manifest.json');
 assert.deepEqual(man.catalogs.map((c) => c.id), ['gd-movies', 'gd-series', 'gd-anime', 'gd-anime-movies']);
 assert.deepEqual(man.idPrefixes, ['gd_']);
 assert.ok(man.resources.some((r) => r.name === 'stream' && r.idPrefixes[0] === 'gd_'));
+assert.equal(man.name, 'Drive Pribadi');
+const man2 = await (await worker.fetch(new Request(B + '/manifest.json'), { ...env, ADDON_NAME: 'Koleksi Eri' })).json();
+assert.equal(man2.name, 'Koleksi Eri', 'ADDON_NAME mengganti nama addon');
+assert.equal(man2.id, man.id, 'ID addon tetap');
 const opt = await get('/manifest.json', { method: 'OPTIONS' });
 assert.equal(opt.status, 204);
 

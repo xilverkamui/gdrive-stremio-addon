@@ -26,7 +26,7 @@ Sheet adalah "database" Anda, KV adalah salinan siap saji untuk Worker. Kalau KV
 ## Ringkasan langkah (±45 menit sekali setup)
 
 1. Google Cloud: buat OAuth client, ambil **refresh token** (untuk Worker memutar video).
-2. Cloudflare: buat KV, buat Worker, isi secret, buat API token.
+2. Cloudflare: buat KV, buat Worker (Create application → Hello World), isi secret, buat API token.
 3. Google Sheet + Apps Script: tempel kode, isi pengaturan, jalankan scan.
 4. Tambahkan addon di Nuvio.
 
@@ -51,14 +51,30 @@ Simpan tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`.
 
 ## 2. Cloudflare
 
-1. https://dash.cloudflare.com → **Storage & Databases → KV → Create** namespace bernama `gd-index`. Catat **Namespace ID**.
-2. **Workers & Pages → Create → Worker** (nama bebas, mis. `gd-addon`) → Deploy → **Edit code** → hapus isi, tempel seluruh `worker.js` → Deploy.
-3. Worker → **Settings → Bindings → Add → KV namespace**: variable name **`INDEX`**, pilih `gd-index`.
-4. Worker → **Settings → Variables and Secrets → Add** (tipe *Secret*):
-   - `SECRET` : string acak panjang (mis. 32 huruf/angka). Ini jadi bagian URL addon, jangan dibagikan.
-   - `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN` : dari langkah 1.
-5. Buka `https://<nama-worker>.<akun>.workers.dev/<SECRET>/manifest.json`. Harus muncul JSON manifest.
-6. **My Profile → API Tokens → Create Token → Custom token**: permission *Account → Workers KV Storage → Edit* → salin token (`CF_API_TOKEN`). **Account ID** ada di sidebar kanan halaman Workers (`CF_ACCOUNT_ID`).
+Lakukan di laptop (dashboard Cloudflare kurang nyaman di HP). Tampilan dashboard bisa sedikit berubah; nama menu di bawah sesuai tampilan Desember 2026.
+
+### 2.1 KV namespace (tempat data)
+1. https://dash.cloudflare.com → **Storage & Databases → Workers KV → Create**.
+2. Nama bebas, mis. `gd-index`. Catat **Namespace ID** (untuk `CF_KV_NAMESPACE_ID`).
+
+### 2.2 Worker (server addon)
+1. **Workers & Pages → Create application → Start with Hello World!**
+2. Beri nama (mis. `gd-index`; boleh sama dengan nama KV). Biarkan **Protect with Cloudflare Access** mati (kalau aktif, Nuvio diminta login dan tidak bisa membuka addon) → **Deploy**.
+3. Di halaman Worker → **Edit code** (ikon `</>`) → hapus seluruh kode contoh → tempel seluruh isi `worker.js` → **Deploy**.
+4. **Settings → Bindings → Add binding → KV namespace**: *Variable name* **`INDEX`** (huruf besar, persis), pilih namespace dari 2.1, biarkan *Use production value* tercentang → **Add Binding**.
+5. **Settings → Variables and Secrets → Add**: *Key* **`SECRET`**, centang **Secret**, *Value* string acak ±32 huruf/angka (dari password manager), environment **Production** → **Add variable and deploy**. Simpan nilainya: setelah disimpan Cloudflare tidak menampilkannya lagi, dan nilai ini jadi bagian URL addon.
+6. (Opsional) Tambahkan variabel biasa (tanpa centang Secret) **`ADDON_NAME`**, mis. `Koleksi Eri`, untuk mengganti nama addon yang tampil di Nuvio. Tanpa variabel ini namanya `Drive Pribadi`.
+7. Uji di browser: `https://<nama-worker>.<subdomain>.workers.dev/<SECRET>/manifest.json`
+   - Muncul JSON berisi `Drive • Film`, `Drive • Serial`, `Drive • Anime`, `Drive • Film Anime` → berhasil (katalog masih kosong sampai data dikirim).
+   - `Hello World!` → kode `worker.js` belum tertempel (langkah 3).
+   - `Addon pribadi. Buka URL lengkap…` → `SECRET` belum tersimpan atau tidak sama persis dengan URL (cek spasi di awal/akhir; timpa nilainya lalu Deploy, tunggu ±30 detik).
+8. Untuk memutar video, Worker juga butuh secret **`CLIENT_ID`**, **`CLIENT_SECRET`**, **`REFRESH_TOKEN`** dari langkah 1 (tambahkan dengan cara yang sama seperti `SECRET`). Katalog, poster, dan pencarian sudah jalan tanpa ketiganya.
+
+### 2.3 Token untuk scanner (Google Sheet → KV)
+1. Ikon profil → **My Profile → API Tokens → Create Token → Create Custom Token**.
+2. *Token name* bebas (mis. `gd-scanner`); *Permissions*: **Account → Workers KV Storage → Edit**; *Account Resources*: Include → akun Anda → **Continue to summary → Create Token**. Salin token (hanya tampil sekali) → `CF_API_TOKEN`.
+3. **Account ID**: sidebar kanan halaman **Workers & Pages**, atau bagian URL `dash.cloudflare.com/<account-id>/…` → `CF_ACCOUNT_ID`.
+4. Isi ketiganya di sheet `Config` (kelompok Cloudflare). Untuk menguji tanpa memicu publish: kosongkan `SKIP_PUBLISH` → **Drive Addon → 1. Cek pengaturan** → harus muncul `OK Cloudflare KV bisa ditulis` → isi lagi `SKIP_PUBLISH` = `true` jika pencocokan judul belum selesai.
 
 ## 3. Google Sheet + Apps Script (scanner)
 
@@ -74,7 +90,7 @@ Simpan tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`.
 |---|---|---|
 | Wajib | `TMDB_KEY` | API key dari https://www.themoviedb.org/settings/api (gratis) |
 | Wajib | `DRIVES` | `Film=0ABcdef..., Serial=0AXyz...`. Format `label=ID`. **ID Shared Drive wajib benar** (ada di URL saat membuka drive: `drive.google.com/drive/folders/<ID>`). Label hanya nama tampilan |
-| Cloudflare | `CF_ACCOUNT_ID`, `CF_KV_NAMESPACE_ID`, `CF_API_TOKEN` | dari langkah 2.1 dan 2.6 (tidak perlu jika `SKIP_PUBLISH=true`) |
+| Cloudflare | `CF_ACCOUNT_ID`, `CF_KV_NAMESPACE_ID`, `CF_API_TOKEN` | dari langkah 2.1 dan 2.3 (tidak perlu jika `SKIP_PUBLISH=true`) |
 | Cloudflare | `SKIP_PUBLISH` | isi `true` untuk berhenti di Google Sheet saja. Pakai menu "Kirim ke Cloudflare sekarang" setelah dikosongkan |
 | Cloudflare | `KV_DAILY_LIMIT` | batas **Cloudflare** Workers KV: paket Free 1.000 tulis/hari (reset 00:00 UTC). Bawaan 900 |
 | Batas Google Apps Script | `FETCH_DAILY_LIMIT` | kuota **Google Apps Script** "URL Fetch calls": 20.000 per 24 jam bergulir untuk akun pribadi. Dipakai TMDB, AniList, dan kirim ke Cloudflare; baca daftar Google Drive ikut dihitung sebagai pengaman. Bawaan 18000 |
@@ -131,6 +147,8 @@ Nuvio → **Settings → Addons → Add Addon** → tempel:
 ```
 https://<nama-worker>.<akun>.workers.dev/<SECRET>/manifest.json
 ```
+
+Nama addon di Nuvio bisa diganti lewat variabel `ADDON_NAME` (langkah 2.2.6). Nuvio menyimpan manifest saat addon dipasang, jadi setelah mengganti nama: hapus addon lalu tambahkan lagi dengan URL yang sama.
 
 Akun Nuvio menyinkronkan addon antara HP dan Android TV. Katalog **Drive • Film**, **Drive • Serial**, **Drive • Anime**, dan **Drive • Film Anime** muncul di Home dan hasil pencarian. Judul masuk katalog anime jika cocok ke AniList atau ditandai anime saat pengelompokan (`ANIME_PATTERN` atau tag fansub `[...]` di depan nama file); judul anime tidak muncul lagi di Film/Serial.
 
