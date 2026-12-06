@@ -68,7 +68,8 @@ Lakukan di laptop (dashboard Cloudflare kurang nyaman di HP). Tampilan dashboard
    - Muncul JSON berisi `Drive • Film`, `Drive • Serial`, `Drive • Anime`, `Drive • Film Anime` → berhasil (katalog masih kosong sampai data dikirim).
    - `Hello World!` → kode `worker.js` belum tertempel (langkah 3).
    - `Addon pribadi. Buka URL lengkap…` → `SECRET` belum tersimpan atau tidak sama persis dengan URL (cek spasi di awal/akhir; timpa nilainya lalu Deploy, tunggu ±30 detik).
-8. Untuk memutar video, Worker juga butuh secret **`CLIENT_ID`**, **`CLIENT_SECRET`**, **`REFRESH_TOKEN`** dari langkah 1 (tambahkan dengan cara yang sama seperti `SECRET`). Katalog, poster, dan pencarian sudah jalan tanpa ketiganya.
+8. Untuk memutar video, Worker juga butuh **`CLIENT_ID`**, **`CLIENT_SECRET`**, **`REFRESH_TOKEN`** dari langkah 1. Tambahkan ketiganya dengan cara yang sama seperti `SECRET` dan centang **Secret**. (`CLIENT_ID` sebenarnya bukan rahasia, tapi menyimpannya sebagai Secret tidak ada ruginya; `CLIENT_SECRET` dan `REFRESH_TOKEN` **wajib** Secret karena siapa pun yang memegang keduanya bisa membaca seluruh Google Drive Anda.) Katalog, poster, dan pencarian sudah jalan tanpa ketiganya.
+9. (Opsional) Variabel biasa **`STREAM_MODE`** mengatur jalur putar video, lihat [Jalur putar video](#jalur-putar-video).
 
 ### 2.3 Token untuk scanner (Google Sheet → KV)
 1. Ikon profil → **My Profile → API Tokens → Create Token → Create Custom Token**.
@@ -151,6 +152,22 @@ https://<nama-worker>.<akun>.workers.dev/<SECRET>/manifest.json
 Nama addon di Nuvio bisa diganti lewat variabel `ADDON_NAME` (langkah 2.2.6). Nuvio menyimpan manifest saat addon dipasang, jadi setelah mengganti nama: hapus addon lalu tambahkan lagi dengan URL yang sama.
 
 Akun Nuvio menyinkronkan addon antara HP dan Android TV. Katalog **Drive • Film**, **Drive • Serial**, **Drive • Anime**, dan **Drive • Film Anime** muncul di Home dan hasil pencarian. Judul masuk katalog anime jika cocok ke AniList atau ditandai anime saat pengelompokan (`ANIME_PATTERN` atau tag fansub `[...]` di depan nama file); judul anime tidak muncul lagi di Film/Serial.
+
+## Jalur putar video
+
+Setiap file punya dua pilihan stream di Nuvio:
+
+| Pilihan | Cara kerja | Catatan |
+|---|---|---|
+| **Langsung (Google)** | Worker hanya memberi alamat file Google Drive + token di header (`behaviorHints.proxyHeaders`); pemutar mengambil video langsung dari Google | Video tidak lewat Cloudflare. Butuh dukungan `proxyHeaders` di pemutar. Token berlaku ±1 jam (Worker memberi token yang masih ≥50 menit), jadi menggeser posisi setelah lebih dari ±50 menit menonton bisa gagal → buka ulang stream |
+| **Via Worker** | Video dialirkan lewat Worker; token diperbarui otomatis | Pasti jalan, tapi seluruh data video lewat Cloudflare (area abu-abu di ketentuan Cloudflare untuk video yang tidak di-host di Cloudflare) |
+
+Variabel `STREAM_MODE` di Worker (opsional, variabel biasa):
+- `both` (bawaan): tampilkan keduanya, untuk menguji di perangkat Anda.
+- `direct`: hanya Langsung. Jika token gagal dibuat, otomatis kembali ke Via Worker supaya tetap bisa diputar.
+- `worker`: hanya Via Worker.
+
+Keamanan jalur Langsung: token sementara (±1 jam, izin baca Drive) ikut terkirim ke perangkat pemutar. Token hanya bisa didapat lewat URL addon yang berisi `SECRET`, jadi jangan bagikan URL itu.
 
 ## Mengoreksi judul yang salah / anime tak ditemukan
 

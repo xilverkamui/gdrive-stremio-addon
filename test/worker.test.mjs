@@ -68,24 +68,12 @@ assert.equal((await j('/meta/movie/gd_tidak_ada.json')).meta, null);
 const an = (await j('/meta/series/gd_anilist_154587.json')).meta;
 assert.deepEqual(an.videos.map((v) => v.episode), [5, 6]);
 
-// ---- stream ----
-const sm = (await j('/stream/movie/gd_tmdbmovie_27205.json')).streams;
-assert.equal(sm.length, 1);
-assert.ok(sm[0].url.startsWith(B + '/file/'));
-assert.ok(sm[0].url.endsWith(encodeURIComponent('Inception (2010) 1080p.mkv')));
-assert.ok(sm[0].title.startsWith('Film'));
-const ss = (await j('/stream/series/gd_tmdbtv_1396%3A1%3A2.json')).streams;
-assert.equal(ss.length, 1);
-assert.deepEqual((await j('/stream/series/gd_tmdbtv_1396%3A1%3A9.json')).streams, []);
-assert.deepEqual((await j('/stream/series/gd_tmdbtv_1396.json')).streams, []);
-const fr = (await j('/stream/series/gd_anilist_154587:1:6.json')).streams;
-assert.equal(fr.length, 1);
-
-// ---- proxy video ----
-let oauthCalls = 0, driveCalls = [], driveMode = 'ok';
+// ---- tiruan Google (OAuth + Drive) ----
+let oauthCalls = 0, driveCalls = [], driveMode = 'ok', oauthFail = false;
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   if (url.startsWith('https://oauth2.googleapis.com/token')) {
+    if (oauthFail) return new Response('{"error":"invalid_grant"}', { status: 400 });
     oauthCalls++;
     const p = new URLSearchParams(init.body);
     assert.equal(p.get('refresh_token'), 'rt'); assert.equal(p.get('grant_type'), 'refresh_token');
@@ -102,7 +90,35 @@ globalThis.fetch = async (url, init = {}) => {
   }
   throw new Error('fetch tak dikenal ' + url);
 };
-const fileUrl = sm[0].url.slice(B.length);
+// ---- stream: dua jalur (langsung + via Worker) ----
+const withMode = async (mode, path) => (await (await worker.fetch(new Request(B + path), { ...env, STREAM_MODE: mode })).json()).streams;
+// OAuth gagal → hanya jalur Worker (juga pada mode direct, supaya tetap bisa diputar)
+oauthFail = true;
+const fb = await withMode('direct', '/stream/movie/gd_tmdbmovie_27205.json');
+assert.deepEqual(fb.map((x) => x.name), ['Drive\nVia Worker']);
+oauthFail = false;
+let sm = (await j('/stream/movie/gd_tmdbmovie_27205.json')).streams;
+assert.equal(sm.length, 2, 'bawaan: Langsung + Via Worker');
+const direct = sm[0], viaW = sm[1];
+assert.ok(direct.url.startsWith('https://www.googleapis.com/drive/v3/files/') && direct.url.includes('alt=media'));
+assert.equal(direct.behaviorHints.proxyHeaders.request.Authorization, 'Bearer tok1');
+assert.ok(direct.title.startsWith('Langsung (Google)'));
+assert.ok(viaW.url.startsWith(B + '/file/'));
+assert.ok(viaW.url.endsWith(encodeURIComponent('Inception (2010) 1080p.mkv')));
+assert.ok(viaW.title.startsWith('Via Worker • Film'));
+assert.ok(!JSON.stringify(viaW).includes('tok1'), 'jalur Worker tidak membocorkan token');
+const ss = (await j('/stream/series/gd_tmdbtv_1396%3A1%3A2.json')).streams;
+assert.equal(ss.length, 2);
+assert.deepEqual((await j('/stream/series/gd_tmdbtv_1396%3A1%3A9.json')).streams, []);
+assert.deepEqual((await j('/stream/series/gd_tmdbtv_1396.json')).streams, []);
+const fr = (await j('/stream/series/gd_anilist_154587:1:6.json')).streams;
+assert.equal(fr.length, 2);
+// STREAM_MODE
+assert.deepEqual((await withMode('worker', '/stream/movie/gd_tmdbmovie_27205.json')).map((x) => x.name), ['Drive\nVia Worker']);
+assert.deepEqual((await withMode('direct', '/stream/movie/gd_tmdbmovie_27205.json')).map((x) => x.name), ['Drive\nLangsung']);
+
+// ---- proxy video ----
+const fileUrl = viaW.url.slice(B.length);
 let r = await get(fileUrl);
 assert.equal(r.status, 200);
 assert.equal(r.headers.get('content-type'), 'video/x-matroska');
