@@ -163,6 +163,14 @@ async function meta(env, type, id) {
   return { meta: m };
 }
 
+// Dua jalur putar per file (STREAM_MODE: both | direct | worker; bawaan both):
+//   direct = pemutar mengambil video langsung dari Google; Worker hanya memberi alamat + token di header
+//            (behaviorHints.proxyHeaders). Video tidak lewat Cloudflare. Token berlaku ±1 jam.
+//   worker = video dialirkan lewat Worker (/file/…), token diperbarui otomatis.
+function streamMode(env) {
+  const m = String(env.STREAM_MODE || 'both').toLowerCase().trim();
+  return m === 'direct' || m === 'worker' ? m : 'both';
+}
 async function streams(env, type, rawId, origin) {
   let id = rawId, season = null, episode = null;
   if (type === 'series') {
@@ -173,22 +181,43 @@ async function streams(env, type, rawId, origin) {
   const it = await getItem(env, id);
   if (!it) return { streams: [] };
   const files = it.f.filter((f) => (type === 'series' ? (f[4] ?? 1) === season && f[5] === episode : true));
-  return {
-    streams: files.map(([fileId, drive, name, size]) => ({
-      name: 'Drive',
-      title: [drive, fmtSize(size)].filter(Boolean).join(' • ') + '\n' + name,
-      url: `${origin}/${env.SECRET}/file/${fileId}/${encodeURIComponent(name)}`,
-      behaviorHints: { notWebReady: false, filename: name },
-    })),
-  };
+  if (!files.length) return { streams: [] };
+  const mode = streamMode(env);
+  // token untuk jalur langsung: minta yang masih panjang masa berlakunya supaya tontonan panjang tidak putus
+  let token = null;
+  if (mode !== 'worker') {
+    try { token = await accessToken(env, false, 50 * 60 * 1000); } catch (e) { token = null; } // gagal → jalur Worker saja
+  }
+  const out = [];
+  for (const [fileId, drive, name, size] of files) {
+    const info = [drive, fmtSize(size)].filter(Boolean).join(' • ');
+    if (token) {
+      out.push({
+        name: 'Drive\nLangsung',
+        title: 'Langsung (Google)' + (info ? ' • ' + info : '') + '\n' + name,
+        url: `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`,
+        behaviorHints: { notWebReady: true, filename: name, bingeGroup: 'gd-direct', proxyHeaders: { request: { Authorization: 'Bearer ' + token } } },
+      });
+    }
+    if (mode !== 'direct' || !token) {
+      out.push({
+        name: 'Drive\nVia Worker',
+        title: 'Via Worker' + (info ? ' • ' + info : '') + '\n' + name,
+        url: `${origin}/${env.SECRET}/file/${fileId}/${encodeURIComponent(name)}`,
+        behaviorHints: { notWebReady: false, filename: name, bingeGroup: 'gd-worker' },
+      });
+    }
+  }
+  return { streams: out };
 }
 
 // ---------------------------------------------------------------------
 // Proxy video (OAuth refresh token → access token → Drive alt=media)
 // ---------------------------------------------------------------------
 let tokenCache = { token: null, exp: 0 };
-async function accessToken(env, force = false) {
-  if (!force && tokenCache.token && Date.now() < tokenCache.exp - 60000) return tokenCache.token;
+// minValidMs: token dari cache hanya dipakai jika masih berlaku selama itu (jalur langsung butuh ±50 menit)
+async function accessToken(env, force = false, minValidMs = 60000) {
+  if (!force && tokenCache.token && Date.now() < tokenCache.exp - minValidMs) return tokenCache.token;
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
