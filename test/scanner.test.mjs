@@ -465,6 +465,17 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   // judul anime tetap ketemu lewat AniList
   assert.ok(titlesRows(def.c.env).some((r) => String(r[0]).startsWith('series|sousou no frieren') && r[col.status] === 'ok'));
   void st;
+  // mode all: judul bertanda anime didahulukan, juga setelah AniList sempat menolak (antrean dari eksekusi sebelumnya)
+  {
+    const real = mockA(); const asked = []; let blocked = true;
+    const anilist = (q, v) => { if (blocked) return { getResponseCode: () => 429, getContentText: () => '{}' }; asked.push(JSON.stringify(v)); return real(q, v); };
+    const c = setup({ SKIP_PUBLISH: 'true', ANILIST_FALLBACK: 'all' }, { anilist });
+    c.s.startScan_(false);
+    for (let i = 0; i < 4; i++) c.s.continueScan();
+    blocked = false;
+    runToIdle(c.s, c.env);
+    assert.ok(asked[0].includes('Frieren'), 'anime lebih dulu: ' + asked.join(' | '));
+  }
   console.log('ANILIST_FALLBACK anime-only OK');
 }
 

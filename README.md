@@ -98,7 +98,7 @@ Lakukan di laptop (dashboard Cloudflare kurang nyaman di HP). Tampilan dashboard
 | Batas Google Apps Script | `RUNTIME_DAILY_MS` | kuota **Google Apps Script** "Triggers total runtime": 90 menit/hari. Bawaan 80 menit (4800000 ms) |
 | Sumber metadata | `TMDB_LANG` | default `en-US`, mis. `id-ID` |
 | Sumber metadata | `ANIME_PATTERN` | default `anime\|donghua\|ova`. Kata (regex) pada label drive di `DRIVES` atau nama folder mana pun di path file. Judul yang cocok ditandai anime: dicari ke AniList lebih dulu dan tampil di katalog **Drive • Anime** / **Drive • Film Anime**. Contoh: `anime\|donghua\|ova\|kartun jepang` |
-| Sumber metadata | `ANILIST_FALLBACK` | `anime` (bawaan): judul yang tidak ditemukan di TMDB hanya dicari ke AniList jika bertanda anime; judul lain langsung `unmatched` (AniList hanya berisi anime/manga, jadi ini menghemat banyak waktu). `all`: semua judul yang gagal di TMDB dicoba ke AniList |
+| Sumber metadata | `ANILIST_FALLBACK` | `anime` (bawaan): judul yang tidak ditemukan di TMDB hanya dicari ke AniList jika bertanda anime; judul lain langsung `unmatched` (AniList hanya berisi anime/manga, jadi ini menghemat banyak waktu). `all`: semua judul yang gagal di TMDB dicoba ke AniList, tetapi judul bertanda anime selalu didahulukan. Pengiriman ke Cloudflare tetap menunggu seluruh antrean selesai |
 | Sumber metadata | `ANILIST_SLEEP_MS` | batas **AniList** (bukan Google): jeda antar permintaan supaya tidak melewati ±30 permintaan/menit. Bawaan 2400 |
 | Lainnya | `NOTIFY_EMAIL` | alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email |
 

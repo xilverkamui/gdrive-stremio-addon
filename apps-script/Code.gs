@@ -42,7 +42,7 @@ var CONFIG_ROWS = [
   ['RUNTIME_DAILY_MS', 'Batas GOOGLE APPS SCRIPT: "Triggers total runtime" (akun pribadi 90 menit/hari), dalam milidetik. Bawaan: 4800000 (80 menit).'],
   ['TMDB_LANG', 'Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID).'],
   ['ANIME_PATTERN', 'Kata (regex, pisahkan dengan |) pada label drive atau nama folder yang menandai anime. Judul bertanda anime dicari ke AniList lebih dulu dan tampil di katalog Anime. Bawaan: anime|donghua|ova'],
-  ['ANILIST_FALLBACK', 'Judul yang tidak ditemukan di TMDB: anime = hanya judul bertanda anime yang dicari ke AniList (lebih cepat; AniList hanya berisi anime), all = semua dicoba ke AniList. Bawaan: anime.'],
+  ['ANILIST_FALLBACK', 'Judul yang tidak ditemukan di TMDB: anime = hanya judul bertanda anime yang dicari ke AniList (lebih cepat; AniList hanya berisi anime), all = semua dicoba ke AniList, judul bertanda anime tetap didahulukan. Bawaan: anime.'],
   ['ANILIST_SLEEP_MS', 'Batas ANILIST (bukan Google): jeda antar permintaan supaya tidak melewati ±30 permintaan/menit. Bawaan: 2400.'],
   ['NOTIFY_EMAIL', 'Alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email.']
 ];
@@ -838,7 +838,7 @@ function menuPublish() {
   var st = getState_();
   if (st.stage && st.stage !== 'idle') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Tunggu selesai dulu.'); return; }
   if (!readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length).length) { alert_('Sheet Titles masih kosong. Jalankan scan dulu.'); return; }
-  if (skipPublish_()) { alert_('SKIP_PUBLISH masih aktif. Hapus atau kosongkan nilainya di Script Properties dulu.'); return; }
+  if (skipPublish_()) { alert_('SKIP_PUBLISH masih aktif. Kosongkan nilainya di sheet Config dulu.'); return; }
   st.stage = 'publish'; st.errors = 0; setState_(st);
   ensureContinuation_();
   alert_('Pengiriman ke Cloudflare dimulai, berjalan otomatis di latar belakang.');
@@ -1282,14 +1282,15 @@ function stageLookup_(st, ctx) {
   // Penanda di kolom checked_at untuk judul yang masih 'pending' supaya TMDB tidak dicari ulang tiap eksekusi:
   //   TMDB_MISS_YEAR = pencarian dengan tahun sudah gagal (tinggal tanpa tahun)
   //   TMDB_MISS_ALL  = semua pencarian TMDB gagal (tinggal AniList)
-  var tmdbQueue = [], animeQueue = [], fallbackTmdb = [], needNoYearPre = [];
+  // Urutan AniList: judul bertanda anime dulu (animeQueue), baru judul yang gagal di TMDB (aniLater, hanya mode 'all').
+  var tmdbQueue = [], animeQueue = [], aniLater = [], fallbackTmdb = [], needNoYearPre = [];
   // ANILIST_FALLBACK: 'anime' (bawaan) = judul yang gagal di TMDB hanya dicari ke AniList jika bertanda anime;
   // judul lain langsung 'unmatched' (AniList hanya berisi anime/manga). 'all' = semua dicoba ke AniList.
   var aniAll = String(cfg('ANILIST_FALLBACK', 'anime')).toLowerCase().trim() === 'all';
   rest.forEach(function (i) {
     var r = rows[i], mark = String(r[T.checked_at] || '');
     if (animeKeys[r[T.key]]) animeQueue.push(i);
-    else if (mark === TMDB_MISS_ALL) { if (aniAll) animeQueue.push(i); else apply(i, null); }
+    else if (mark === TMDB_MISS_ALL) { if (aniAll) aniLater.push(i); else apply(i, null); }
     else if (mark === TMDB_MISS_YEAR) needNoYearPre.push(i);
     else tmdbQueue.push(i);
   });
@@ -1357,9 +1358,10 @@ function stageLookup_(st, ctx) {
   // yang masih belum cocok di TMDB → coba AniList (kecuali kita berhenti karena kuota/waktu)
   tmdbMiss.concat(needNoYearPre).forEach(function (i) {
     if (rows[i][T.status] === 'pending' && String(rows[i][T.checked_at]) === TMDB_MISS_ALL) {
-      if (aniAll) animeQueue.push(i); else apply(i, null);
+      if (aniAll) aniLater.push(i); else apply(i, null);
     }
   });
+  animeQueue = animeQueue.concat(aniLater);
 
   var sleepMs = Number(cfg('ANILIST_SLEEP_MS', 2400));
   var anilistBlocked = false;
