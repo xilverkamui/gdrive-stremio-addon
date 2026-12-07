@@ -422,6 +422,31 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('TMDB tidak diulang saat menunggu AniList OK');
 }
 
+// ---------- 6m. lookup hanya menulis baris Titles yang berubah ----------
+{
+  const c = setup({ SKIP_PUBLISH: 'true' });
+  c.s.startScan_(false);
+  // jalankan sampai tahap lookup, lalu ukur tulisan ke sheet Titles selama lookup
+  c.s.continueScan();
+  const T = c.env.sheetApp.sheets.Titles;
+  const n = titlesRows(c.env).length;
+  // lookup susulan dengan satu override baru: hanya 1 baris yang berubah
+  const rows = c.env.sheetApp.sheets.Titles.data;
+  const hdr = rows[0];
+  const iOv = hdr.indexOf('override'), iSt = hdr.indexOf('status');
+  const target = rows.findIndex((r, i) => i > 0 && r[iSt] === 'unmatched');
+  assert.ok(target > 0, 'ada judul unmatched di fixture');
+  {
+    rows[target][iOv] = 'tmdb:movie:999'; rows[target][iSt] = 'pending';
+    T.writtenCells = 0; T.clears = 0;
+    const st = c.s.getState_(); st.stage = 'lookup'; c.env.propsStore.STATE = JSON.stringify(st);
+    c.s.continueScan();
+    assert.equal(T.clears, 0, 'tidak menghapus seluruh sheet');
+    assert.ok(T.writtenCells <= hdr.length * 2, 'hanya baris yang berubah: ' + T.writtenCells + ' sel dari ' + n * hdr.length);
+  }
+  console.log('lookup menulis baris yang berubah saja OK');
+}
+
 // ---------- 7. DRIVES kosong & menu ----------
 {
   const env = makeEnv({ files: {} });

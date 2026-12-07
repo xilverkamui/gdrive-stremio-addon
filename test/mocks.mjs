@@ -21,10 +21,11 @@ export function makeSheetApp() {
         return out;
       },
       setValues(vals) {
+        sh.writtenCells = (sh.writtenCells || 0) + vals.length * (vals[0] ? vals[0].length : 0);
         if (r - 1 + vals.length > sh.maxRows) throw new Error(`Range beyond max rows (${r - 1 + vals.length} > ${sh.maxRows})`);
         vals.forEach((row, i) => { const d = (sh.data[r - 1 + i] ||= []); row.forEach((v, j) => { d[c - 1 + j] = v; }); });
       },
-      clearContent() { for (let i = 0; i < nr; i++) { const d = sh.data[r - 1 + i]; if (d) for (let j = 0; j < nc; j++) d[c - 1 + j] = ''; } },
+      clearContent() { sh.clears = (sh.clears || 0) + 1; for (let i = 0; i < nr; i++) { const d = sh.data[r - 1 + i]; if (d) for (let j = 0; j < nc; j++) d[c - 1 + j] = ''; } },
     });
     return sh;
   }
