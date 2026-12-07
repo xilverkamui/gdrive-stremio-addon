@@ -934,7 +934,10 @@ function continueScan() {
   try {
     var st = getState_();
     if (!st.stage || st.stage === 'idle') { removeTriggers_(CONT_HANDLER); return; }
-    if (counter_('RUN_DAY') >= runtimeLimit_()) { writeStatus_('Menunggu: jatah waktu harian Apps Script habis, lanjut besok.'); return; }
+    if (counter_('RUN_DAY') >= runtimeLimit_()) {
+      var q = st.stage === 'lookup' && st.pending ? ' Sisa ' + st.pending + ' judul (' + (st.pending - (st.pendingAniList || 0)) + ' antre TMDB, ' + (st.pendingAniList || 0) + ' antre AniList).' : '';
+      writeStatus_('Menunggu: jatah waktu harian Apps Script habis, lanjut setelah 00:00 UTC (07:00 WIB).' + q); return;
+    }
     var ctx = { t0: t0, deadline: t0 + MAX_RUN_MS };
     var guard = 0;
     while (guard++ < 6 && Date.now() < ctx.deadline) {
@@ -1212,7 +1215,7 @@ function stageLookup_(st, ctx) {
   var rows = readAll_(sh, TITLE_COLS.length);
   var animeKeys = {};
   readAll_(sheet_('AnimeKeys', ['key'], true), 1).forEach(function (r) { animeKeys[r[0]] = 1; });
-  var dirty = false;
+  var dirty = false, dirtyRows = {};
   var stopReason = '';
   var nowIso = new Date().toISOString();
   var pending = [];
@@ -1228,9 +1231,26 @@ function stageLookup_(st, ctx) {
       r[T.status] = 'unmatched';
     }
     r[T.applied_override] = r[T.override]; r[T.checked_at] = nowIso;
-    dirty = true;
+    mark(i);
   }
-  function save() { if (dirty) { writeAll_(sh, TITLE_COLS.length, rows); dirty = false; } }
+  function mark(i) { dirty = true; dirtyRows[i] = 1; }
+  // Tulis hanya baris yang berubah (dikelompokkan per blok berurutan). Dulu seluruh sheet (±16 ribu baris)
+  // dihapus lalu ditulis ulang setiap 10 judul, dan itu menghabiskan jatah waktu trigger harian.
+  function save() {
+    if (!dirty) return;
+    var idx = Object.keys(dirtyRows).map(Number).sort(function (a, b) { return a - b; });
+    if (idx.length > 400) {
+      sh.getRange(2, 1, rows.length, TITLE_COLS.length).setValues(rows);
+    } else {
+      for (var s0 = 0; s0 < idx.length;) {
+        var e0 = s0;
+        while (e0 + 1 < idx.length && idx[e0 + 1] === idx[e0] + 1) e0++;
+        sh.getRange(idx[s0] + 2, 1, e0 - s0 + 1, TITLE_COLS.length).setValues(rows.slice(idx[s0], idx[e0] + 1));
+        s0 = e0 + 1;
+      }
+    }
+    dirty = false; dirtyRows = {};
+  }
 
   // (a) override manual lebih dulu
   var rest = [];
@@ -1239,19 +1259,19 @@ function stageLookup_(st, ctx) {
     var ovText = String(r[T.override] || '').trim();
     if (ovText === '' ) { rest.push(i); continue; }
     var ov = parseOverride_(ovText);
-    if (!ov) { r[T.status] = 'unmatched'; r[T.applied_override] = ovText; r[T.overview] = 'Format override tidak dikenal: ' + ovText; dirty = true; continue; }
+    if (!ov) { r[T.status] = 'unmatched'; r[T.applied_override] = ovText; r[T.overview] = 'Format override tidak dikenal: ' + ovText; mark(i); continue; }
     if (ov.type === 'none') { apply(i, null); continue; }
     if (timeLeft_(ctx) < 15000 || fetchRoom_() < 1) { rest.push(i); continue; }
     if (ov.type === 'tmdb') {
       bumpFetch_(1);
       var rr = tmdbGet_('/' + ov.kind + '/' + ov.id, {});
       if (rr.getResponseCode() === 200) apply(i, tmdbHit_(JSON.parse(rr.getContentText()), ov.kind === 'movie' ? 'movie' : 'tv'), ov);
-      else { r[T.status] = 'unmatched'; r[T.applied_override] = ovText; r[T.overview] = 'Override gagal (HTTP ' + rr.getResponseCode() + ')'; dirty = true; }
+      else { r[T.status] = 'unmatched'; r[T.applied_override] = ovText; r[T.overview] = 'Override gagal (HTTP ' + rr.getResponseCode() + ')'; mark(i); }
     } else {
       var ar = anilistById_(ov.id);
       if (ar.status === 429) { stopReason = 'AniList 429'; rest.push(i); break; }
       if (ar.status === 200 && ar.hit) apply(i, ar.hit, ov);
-      else { r[T.status] = 'unmatched'; r[T.applied_override] = ovText; r[T.overview] = 'Override AniList gagal (' + ar.status + ')'; dirty = true; }
+      else { r[T.status] = 'unmatched'; r[T.applied_override] = ovText; r[T.overview] = 'Override AniList gagal (' + ar.status + ')'; mark(i); }
       Utilities.sleep(Number(cfg('ANILIST_SLEEP_MS', 2400)));
     }
   }
@@ -1297,7 +1317,7 @@ function stageLookup_(st, ctx) {
       if (hit) apply(ri, hit);
       else {
         tmdbMiss.push(ri);
-        rw[T.checked_at] = rw[T.guess_year] ? TMDB_MISS_YEAR : TMDB_MISS_ALL; dirty = true;
+        rw[T.checked_at] = rw[T.guess_year] ? TMDB_MISS_YEAR : TMDB_MISS_ALL; mark(ri);
       }
     }
     save();
@@ -1326,7 +1346,7 @@ function stageLookup_(st, ctx) {
       var h2 = tmdbPick_(JSON.parse(resps2[k2].getContentText()).results, rw2[T.guess_title], null, rw2[T.kind] === 'movie' ? 'movie' : 'tv');
       noYearDone[ri2] = true;
       if (h2) apply(ri2, h2);
-      else { rw2[T.checked_at] = TMDB_MISS_ALL; dirty = true; }
+      else { rw2[T.checked_at] = TMDB_MISS_ALL; mark(ri2); }
     }
     save();
   }
