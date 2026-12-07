@@ -298,7 +298,7 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
 
 // ---------- 6g. Google menolak karena kuota habis → jeda, bukan error ----------
 {
-  const c = setup({ SKIP_PUBLISH: 'true' });
+  const c = setup({ SKIP_PUBLISH: 'true', ANILIST_FALLBACK: 'all' });
   c.env.googleQuota.limit = 8; // Google kehabisan kuota lebih dulu dari hitungan kita (18000)
   c.s.startScan_(false);
   for (let i = 0; i < 40; i++) { c.s.continueScan(); c.env.clock.offsetMs += 10 * 60 * 1000; }
@@ -445,6 +445,38 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
     assert.ok(T.writtenCells <= hdr.length * 2, 'hanya baris yang berubah: ' + T.writtenCells + ' sel dari ' + n * hdr.length);
   }
   console.log('lookup menulis baris yang berubah saja OK');
+}
+
+// ---------- 6n. ANILIST_FALLBACK: bawaan hanya judul bertanda anime yang dicari ke AniList ----------
+{
+  const mockA = (await import('./fixture.mjs')).mockAnilist;
+  const run = (extra) => {
+    const real = mockA(); const asked = [];
+    const anilist = (q, v) => { asked.push(JSON.stringify(v)); return real(q, v); };
+    const c = setup({ SKIP_PUBLISH: 'true', ...extra }, { anilist });
+    c.s.startScan_(false); runToIdle(c.s, c.env);
+    return { c, asked };
+  };
+  const all = run({ ANILIST_FALLBACK: 'all' });
+  const def = run({});
+  assert.ok(def.asked.length < all.asked.length, `lebih sedikit permintaan AniList (${def.asked.length} < ${all.asked.length})`);
+  const st = (c) => titlesRows(c.env).map((r) => r[col.status]).join(',');
+  assert.equal(titlesRows(def.c.env).filter((r) => r[col.status] === 'pending').length, 0);
+  // judul anime tetap ketemu lewat AniList
+  assert.ok(titlesRows(def.c.env).some((r) => String(r[0]).startsWith('series|sousou no frieren') && r[col.status] === 'ok'));
+  void st;
+  // mode all: judul bertanda anime didahulukan, juga setelah AniList sempat menolak (antrean dari eksekusi sebelumnya)
+  {
+    const real = mockA(); const asked = []; let blocked = true;
+    const anilist = (q, v) => { if (blocked) return { getResponseCode: () => 429, getContentText: () => '{}' }; asked.push(JSON.stringify(v)); return real(q, v); };
+    const c = setup({ SKIP_PUBLISH: 'true', ANILIST_FALLBACK: 'all' }, { anilist });
+    c.s.startScan_(false);
+    for (let i = 0; i < 4; i++) c.s.continueScan();
+    blocked = false;
+    runToIdle(c.s, c.env);
+    assert.ok(asked[0].includes('Frieren'), 'anime lebih dulu: ' + asked.join(' | '));
+  }
+  console.log('ANILIST_FALLBACK anime-only OK');
 }
 
 // ---------- 7. DRIVES kosong & menu ----------
