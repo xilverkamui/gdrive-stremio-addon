@@ -42,6 +42,7 @@ var CONFIG_ROWS = [
   ['RUNTIME_DAILY_MS', 'Batas GOOGLE APPS SCRIPT: "Triggers total runtime" (akun pribadi 90 menit/hari), dalam milidetik. Bawaan: 4800000 (80 menit).'],
   ['TMDB_LANG', 'Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID).'],
   ['ANIME_PATTERN', 'Kata (regex, pisahkan dengan |) pada label drive atau nama folder yang menandai anime. Judul bertanda anime dicari ke AniList lebih dulu dan tampil di katalog Anime. Bawaan: anime|donghua|ova'],
+  ['ANILIST_FALLBACK', 'Judul yang tidak ditemukan di TMDB: anime = hanya judul bertanda anime yang dicari ke AniList (lebih cepat; AniList hanya berisi anime), all = semua dicoba ke AniList. Bawaan: anime.'],
   ['ANILIST_SLEEP_MS', 'Batas ANILIST (bukan Google): jeda antar permintaan supaya tidak melewati ±30 permintaan/menit. Bawaan: 2400.'],
   ['NOTIFY_EMAIL', 'Alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email.']
 ];
@@ -51,7 +52,7 @@ var CONFIG_SECTIONS = [
   ['Wajib', 'Tanpa ini scanner tidak bisa berjalan.', ['TMDB_KEY', 'DRIVES']],
   ['Cloudflare (tujuan kirim data)', 'Tiga baris pertama tidak perlu diisi jika SKIP_PUBLISH=true.', ['CF_ACCOUNT_ID', 'CF_KV_NAMESPACE_ID', 'CF_API_TOKEN', 'SKIP_PUBLISH', 'KV_DAILY_LIMIT']],
   ['Batas Google Apps Script', 'Kuota harian akun Google pribadi. Biarkan kosong untuk nilai bawaan.', ['FETCH_DAILY_LIMIT', 'RUNTIME_DAILY_MS']],
-  ['Sumber metadata (TMDB & AniList)', 'Opsional.', ['TMDB_LANG', 'ANIME_PATTERN', 'ANILIST_SLEEP_MS']],
+  ['Sumber metadata (TMDB & AniList)', 'Opsional.', ['TMDB_LANG', 'ANIME_PATTERN', 'ANILIST_FALLBACK', 'ANILIST_SLEEP_MS']],
   ['Lainnya', 'Opsional.', ['NOTIFY_EMAIL']]
 ];
 var CFG_CACHE = null;
@@ -1282,10 +1283,13 @@ function stageLookup_(st, ctx) {
   //   TMDB_MISS_YEAR = pencarian dengan tahun sudah gagal (tinggal tanpa tahun)
   //   TMDB_MISS_ALL  = semua pencarian TMDB gagal (tinggal AniList)
   var tmdbQueue = [], animeQueue = [], fallbackTmdb = [], needNoYearPre = [];
+  // ANILIST_FALLBACK: 'anime' (bawaan) = judul yang gagal di TMDB hanya dicari ke AniList jika bertanda anime;
+  // judul lain langsung 'unmatched' (AniList hanya berisi anime/manga). 'all' = semua dicoba ke AniList.
+  var aniAll = String(cfg('ANILIST_FALLBACK', 'anime')).toLowerCase().trim() === 'all';
   rest.forEach(function (i) {
     var r = rows[i], mark = String(r[T.checked_at] || '');
     if (animeKeys[r[T.key]]) animeQueue.push(i);
-    else if (mark === TMDB_MISS_ALL) animeQueue.push(i);
+    else if (mark === TMDB_MISS_ALL) { if (aniAll) animeQueue.push(i); else apply(i, null); }
     else if (mark === TMDB_MISS_YEAR) needNoYearPre.push(i);
     else tmdbQueue.push(i);
   });
@@ -1352,7 +1356,9 @@ function stageLookup_(st, ctx) {
   }
   // yang masih belum cocok di TMDB → coba AniList (kecuali kita berhenti karena kuota/waktu)
   tmdbMiss.concat(needNoYearPre).forEach(function (i) {
-    if (rows[i][T.status] === 'pending' && String(rows[i][T.checked_at]) === TMDB_MISS_ALL) animeQueue.push(i);
+    if (rows[i][T.status] === 'pending' && String(rows[i][T.checked_at]) === TMDB_MISS_ALL) {
+      if (aniAll) animeQueue.push(i); else apply(i, null);
+    }
   });
 
   var sleepMs = Number(cfg('ANILIST_SLEEP_MS', 2400));
@@ -1387,7 +1393,7 @@ function stageLookup_(st, ctx) {
 
   // jika TMDB sudah miss total (tanpa AniList sempat dicoba karena berhenti), biarkan 'pending' agar dilanjutkan
   var left = rows.filter(function (r) { return r[T.status] === 'pending'; }).length;
-  var waitAni = rows.filter(function (r) { return r[T.status] === 'pending' && (String(r[T.checked_at]) === TMDB_MISS_ALL || animeKeys[r[T.key]]); }).length;
+  var waitAni = rows.filter(function (r) { return r[T.status] === 'pending' && ((aniAll && String(r[T.checked_at]) === TMDB_MISS_ALL) || animeKeys[r[T.key]]); }).length;
   st.pending = left; st.pendingAniList = waitAni; st.lastStop = stopReason;
   var skip = skipPublish_();
   if (left === 0) { st.stage = skip ? 'idle' : 'publish'; st.waitPublish = false; if (skip) st.finishedAt = new Date().toISOString(); }
