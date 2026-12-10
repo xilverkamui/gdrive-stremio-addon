@@ -955,18 +955,19 @@ function continueScan() {
     st = getState_();
     if (st.stage === 'idle') removeTriggers_(CONT_HANDLER);
     if (st.failRuns) { st.failRuns = 0; setState_(st); } // run berhasil → hitungan error beruntun mulai dari nol
+    markRecovered_(st);
   } catch (e) {
     var msg = String(e && e.message || e);
     var s = getState_();
     if (isQuotaError_(msg)) {
       // Kuota Google habis lebih dulu dari hitungan kita: ini jeda, bukan error. Coba lagi setelah FETCH_PAUSE_MS.
       pauseFetch_();
-      s.lastError = msg.slice(0, 300);
+      noteError_(s, msg);
       setState_(s);
       writeStatus_('Menunggu: kuota UrlFetch Google habis. Dicoba lagi otomatis setelah ' + new Date(fetchPausedUntil_()).toISOString() + '.');
       return;
     }
-    s.errors = (s.errors || 0) + 1; s.failRuns = (s.failRuns || 0) + 1; s.lastError = msg.slice(0, 300);
+    s.errors = (s.errors || 0) + 1; s.failRuns = (s.failRuns || 0) + 1; noteError_(s, msg);
     setState_(s);
     writeStatus_('Error: ' + s.lastError);
     if (s.failRuns > 30) { s.stage = 'idle'; setState_(s); removeTriggers_(CONT_HANDLER); writeStatus_('Dihentikan: terlalu banyak error. ' + s.lastError); notify_('Scan dihentikan karena error', 'Scan berhenti setelah terlalu banyak error beruntun.\nError terakhir: ' + s.lastError + '\nPeriksa sheet Status, perbaiki penyebabnya, lalu jalankan Mulai scan penuh lagi.'); }
@@ -974,6 +975,25 @@ function continueScan() {
     bump_('RUN_DAY', Math.max(1000, Date.now() - t0));
     lock.releaseLock();
   }
+}
+function noteError_(st, msg) {
+  st.lastError = msg.slice(0, 300); st.lastErrorAt = new Date().toISOString(); st.recovered = false;
+}
+// Tandai error lama sebagai sudah pulih, hanya bila run ini benar-benar bekerja (bukan sekadar menunggu kuota).
+function markRecovered_(st) {
+  if (!st.lastError || st.recovered) return;
+  if (Date.now() < fetchPausedUntil_()) return;
+  if (st.stage !== 'idle' && (fetchRoom_() < 1 || (st.stage === 'publish' && kvRoom_() < 1))) return;
+  st.recovered = true; setState_(st);
+  sheet_('Status', null).getRange(10, 2).setValues([[errorText_(st)]]); // baris "Error terakhir"
+}
+function errorText_(st) {
+  if (!st.lastError) return '-';
+  var idle = !st.stage || st.stage === 'idle';
+  // State lama (sebelum ada lastErrorAt): selesai tanpa error beruntun berarti sudah pulih.
+  var ok = st.recovered || (!st.lastErrorAt && idle && !st.failRuns);
+  var label = ok ? 'SUDAH PULIH, tidak perlu tindakan' : idle ? 'BELUM TERATASI' : 'Sedang dicoba lagi otomatis';
+  return label + (st.lastErrorAt ? ' (terjadi ' + st.lastErrorAt + ')' : '') + ': ' + st.lastError;
 }
 // Kirim email bila NOTIFY_EMAIL diisi. Kegagalan kirim tidak boleh menghentikan scan.
 function notify_(subject, body) {
@@ -1605,7 +1625,7 @@ function writeStatus_(msg) {
       ['Google: UrlFetch 24 jam terakhir', fetchUsed_() + ' / ' + fetchLimit_() + (Date.now() < fetchPausedUntil_() ? ' (jeda sampai ' + new Date(fetchPausedUntil_()).toISOString() + ')' : '')],
       ['Cloudflare: tulis KV hari ini', counter_('KVW_DAY') + ' / ' + kvLimit_()],
       ['Google: waktu trigger hari ini (menit)', Math.round(counter_('RUN_DAY') / 60000) + ' / ' + Math.round(runtimeLimit_() / 60000)],
-      ['Error terakhir', st.lastError || '-']
+      ['Error terakhir', errorText_(st)]
     ];
     ensureRows_(sh, rows.length + 1);
     sh.getRange(1, 1, rows.length, 2).setValues(rows);
