@@ -154,6 +154,29 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('error Cloudflare ditangani OK');
 }
 
+// ---------- 6a. error sesaat saat kirim: Status menandai sudah pulih ----------
+{
+  const c = setup();
+  const real = c.env.globals.UrlFetchApp.fetch;
+  let failed = false;
+  c.env.globals.UrlFetchApp.fetch = (url, opt) => {
+    if (!failed && url.includes('/bulk')) { failed = true; throw new Error('Address unavailable: ' + url); }
+    return real(url, opt);
+  };
+  c.s.startScan_(false);
+  const cell = () => String(c.env.sheetApp.sheets.Status.data[9][1]);
+  for (let i = 0; i < 20 && !failed; i++) c.s.continueScan();
+  assert.ok(failed && cell().startsWith('Sedang dicoba lagi otomatis'), cell());
+  runToIdle(c.s, c.env);
+  assert.ok(cell().startsWith('SUDAH PULIH') && cell().includes('Address unavailable'), cell());
+  // state dari versi lama (tanpa lastErrorAt) yang sudah selesai juga dibaca sebagai pulih
+  const old = c.s.getState_(); delete old.lastErrorAt; delete old.recovered;
+  c.env.globals.PropertiesService.getScriptProperties().setProperty('STATE', JSON.stringify(old));
+  c.s.writeStatus_('cek');
+  assert.ok(cell().startsWith('SUDAH PULIH'), cell());
+  console.log('error yang sudah pulih ditandai di Status OK');
+}
+
 // ---------- 6b. SKIP_PUBLISH ----------
 {
   const a = setup({ SKIP_PUBLISH: 'true', CF_ACCOUNT_ID: '', CF_KV_NAMESPACE_ID: '', CF_API_TOKEN: '' });
