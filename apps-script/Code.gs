@@ -1528,15 +1528,7 @@ function buildEntries_() {
       if (cl.rest) return !isLangList_(it.lang, cl.anime);
       return true;
     });
-    // Urutan: tanggal file terakhir diubah (per hari, terbaru dulu; episode baru otomatis menaikkan serialnya),
-    // lalu tahun rilis TMDB/AniList (terbaru dulu; yang belum cocok memakai tahun tebakan), lalu abjad.
-    list.sort(function (a, b) {
-      var da = String(a.added).slice(0, 10), db = String(b.added).slice(0, 10);
-      if (da !== db) return da < db ? 1 : -1;
-      var ya = a.year || 0, yb = b.year || 0;
-      if (ya !== yb) return yb - ya;
-      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-    });
+    list.sort(function (a, b) { return a.added < b.added ? 1 : a.added > b.added ? -1 : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
     for (var pg = 0; pg * PAGE_SIZE < list.length; pg++) {
       var metas = list.slice(pg * PAGE_SIZE, (pg + 1) * PAGE_SIZE).map(function (it) {
         var m = { id: it.id, type: type, name: it.name };

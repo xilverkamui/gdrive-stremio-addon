@@ -164,19 +164,6 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   fr[L] = 'ja';
   e2 = s.buildEntries_().entries;
   assert.ok(String(e2['names:anime']).includes('frieren') && !String(e2['names:donghua']).includes('frieren'), 'anime ja tetap di anime');
-  // urutan: hari modifikasi → tahun rilis → abjad
-  const ids = (x) => JSON.parse(x).map((m) => m.name);
-  const mv = rows.filter((r) => r && r[1] === 'movie' && r[col.status] === 'ok');
-  assert.ok(mv.length >= 2);
-  const files = env.sheetApp.sheets.Files.data.filter((r, i) => i > 0 && r && r[0]);
-  const setAdded = (t, v) => files.filter((f) => f[5] === t[0]).forEach((f) => { f[4] = v; });
-  mv.forEach((r) => setAdded(r, '2024-05-01T10:00:00Z'));
-  mv[0][7] = 1990; mv[1][7] = 2020;
-  const ord = ids(s.buildEntries_().entries['cat:movie:0']);
-  assert.ok(ord.indexOf(String(mv[1][6])) < ord.indexOf(String(mv[0][6])), 'tanggal sama → tahun rilis terbaru dulu: ' + ord);
-  setAdded(mv[0], '2024-06-01T10:00:00Z');
-  const ord2 = ids(s.buildEntries_().entries['cat:movie:0']);
-  assert.ok(ord2.indexOf(String(mv[0][6])) < ord2.indexOf(String(mv[1][6])), 'hari lebih baru menang atas tahun rilis');
   console.log('pemisahan drama Korea/China OK');
 }
 
