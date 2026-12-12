@@ -1464,10 +1464,15 @@ function cleanText_(s) { return String(s === undefined || s === null ? '' : s).r
 // Katalog di Nuvio ↔ kunci KV (cat:<list>:<halaman>, names:<list>). Harus sama dengan CATALOGS di worker.js.
 var CATALOG_LISTS = [
   { list: 'movie', type: 'movie', anime: false },
-  { list: 'series', type: 'series', anime: false },
+  { list: 'series', type: 'series', anime: false, rest: true },
+  { list: 'kdrama', type: 'series', anime: false, langs: ['ko'] },
+  { list: 'cdrama', type: 'series', anime: false, langs: ['zh', 'cn'] },
   { list: 'anime', type: 'series', anime: true },
   { list: 'animemovie', type: 'movie', anime: true }
 ];
+function isLangList_(lang) {
+  return CATALOG_LISTS.some(function (cl) { return cl.langs && cl.langs.indexOf(lang) >= 0; });
+}
 function buildEntries_() {
   var titles = readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length);
   var files = readAll_(sheet_('Files', FILE_COLS), FILE_COLS.length);
@@ -1487,7 +1492,7 @@ function buildEntries_() {
       it = items[id] = {
         id: id, type: type, name: ok && t[T.name] ? String(t[T.name]) : String(t[T.guess_title]),
         year: y ? Number(y) : null, poster: ok ? String(t[T.poster] || '') : '', bg: ok ? String(t[T.backdrop] || '') : '',
-        overview: ok ? String(t[T.overview] || '') : '', added: '', f: [], anime: anime
+        overview: ok ? String(t[T.overview] || '') : '', added: '', f: [], anime: anime, lang: ok ? String(t[T.lang] || '') : ''
       };
     }
   });
@@ -1515,7 +1520,13 @@ function buildEntries_() {
   // Daftar katalog (lihat CATALOG_LISTS): film & serial non-anime, lalu serial anime dan film anime.
   CATALOG_LISTS.forEach(function (cl) {
     var type = cl.type, listName = cl.list;
-    var list = ids.map(function (id) { return items[id]; }).filter(function (it) { return it.type === type && !!it.anime === cl.anime; });
+    // Serial non-anime dipecah per bahasa asli (kolom lang): Korea, Tiongkok; sisanya (termasuk yang belum cocok) tetap di 'series'.
+    var list = ids.map(function (id) { return items[id]; }).filter(function (it) {
+      if (it.type !== type || !!it.anime !== cl.anime) return false;
+      if (cl.langs) return cl.langs.indexOf(it.lang) >= 0;
+      if (cl.rest) return !isLangList_(it.lang);
+      return true;
+    });
     list.sort(function (a, b) { return a.added < b.added ? 1 : a.added > b.added ? -1 : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
     for (var pg = 0; pg * PAGE_SIZE < list.length; pg++) {
       var metas = list.slice(pg * PAGE_SIZE, (pg + 1) * PAGE_SIZE).map(function (it) {

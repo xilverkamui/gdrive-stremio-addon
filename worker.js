@@ -50,13 +50,15 @@ const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return
 // Anime dipisah dari Film/Serial supaya tidak tampil dobel; jenisnya tetap movie/series agar addon lain tetap kompatibel.
 const CATALOGS = [
   { id: 'gd-movies', type: 'movie', name: 'Drive • Film', list: 'movie' },
-  { id: 'gd-series', type: 'series', name: 'Drive • Serial', list: 'series' },
+  { id: 'gd-series', type: 'series', name: 'Drive • Serial Lainnya', list: 'series' },
+  { id: 'gd-kdrama', type: 'series', name: 'Drive • Drama Korea', list: 'kdrama' },
+  { id: 'gd-cdrama', type: 'series', name: 'Drive • Drama China', list: 'cdrama' },
   { id: 'gd-anime', type: 'series', name: 'Drive • Anime', list: 'anime' },
   { id: 'gd-anime-movies', type: 'movie', name: 'Drive • Film Anime', list: 'animemovie' },
 ];
 const MANIFEST = {
   id: 'local.gdrive.pribadi',
-  version: '3.0.0',
+  version: '3.1.0',
   name: 'Drive Pribadi',
   description: 'Film, serial, dan anime dari Google Shared Drive pribadi.',
   resources: [

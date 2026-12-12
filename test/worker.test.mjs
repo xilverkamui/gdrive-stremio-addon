@@ -24,7 +24,7 @@ const j = async (path) => (await get(path)).json();
 assert.equal((await worker.fetch(new Request('https://x.dev/salah/manifest.json'), env)).status, 404);
 assert.equal((await worker.fetch(new Request('https://x.dev/'), env)).status, 200);
 const man = await j('/manifest.json');
-assert.deepEqual(man.catalogs.map((c) => c.id), ['gd-movies', 'gd-series', 'gd-anime', 'gd-anime-movies']);
+assert.deepEqual(man.catalogs.map((c) => c.id), ['gd-movies', 'gd-series', 'gd-kdrama', 'gd-cdrama', 'gd-anime', 'gd-anime-movies']);
 assert.deepEqual(man.idPrefixes, ['gd_']);
 assert.ok(man.resources.some((r) => r.name === 'stream' && r.idPrefixes[0] === 'gd_'));
 assert.equal(man.name, 'Drive Pribadi');
