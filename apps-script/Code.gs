@@ -1467,11 +1467,12 @@ var CATALOG_LISTS = [
   { list: 'series', type: 'series', anime: false, rest: true },
   { list: 'kdrama', type: 'series', anime: false, langs: ['ko'] },
   { list: 'cdrama', type: 'series', anime: false, langs: ['zh', 'cn'] },
-  { list: 'anime', type: 'series', anime: true },
+  { list: 'anime', type: 'series', anime: true, rest: true },
+  { list: 'donghua', type: 'series', anime: true, langs: ['zh', 'cn'] },
   { list: 'animemovie', type: 'movie', anime: true }
 ];
-function isLangList_(lang) {
-  return CATALOG_LISTS.some(function (cl) { return cl.langs && cl.langs.indexOf(lang) >= 0; });
+function isLangList_(lang, anime) {
+  return CATALOG_LISTS.some(function (cl) { return cl.langs && cl.anime === anime && cl.langs.indexOf(lang) >= 0; });
 }
 function buildEntries_() {
   var titles = readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length);
@@ -1520,11 +1521,11 @@ function buildEntries_() {
   // Daftar katalog (lihat CATALOG_LISTS): film & serial non-anime, lalu serial anime dan film anime.
   CATALOG_LISTS.forEach(function (cl) {
     var type = cl.type, listName = cl.list;
-    // Serial non-anime dipecah per bahasa asli (kolom lang): Korea, Tiongkok; sisanya (termasuk yang belum cocok) tetap di 'series'.
+    // Serial dipecah per bahasa asli (kolom lang): non-anime → Korea/Tiongkok, anime → Donghua (Tiongkok); sisanya (termasuk yang belum cocok) tetap di 'series'/'anime'.
     var list = ids.map(function (id) { return items[id]; }).filter(function (it) {
       if (it.type !== type || !!it.anime !== cl.anime) return false;
       if (cl.langs) return cl.langs.indexOf(it.lang) >= 0;
-      if (cl.rest) return !isLangList_(it.lang);
+      if (cl.rest) return !isLangList_(it.lang, cl.anime);
       return true;
     });
     list.sort(function (a, b) { return a.added < b.added ? 1 : a.added > b.added ? -1 : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });

@@ -50,10 +50,11 @@ const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return
 // Anime dipisah dari Film/Serial supaya tidak tampil dobel; jenisnya tetap movie/series agar addon lain tetap kompatibel.
 const CATALOGS = [
   { id: 'gd-movies', type: 'movie', name: 'Drive • Film', list: 'movie' },
-  { id: 'gd-series', type: 'series', name: 'Drive • Serial Lainnya', list: 'series' },
+  { id: 'gd-series', type: 'series', name: 'Drive • Series', list: 'series' },
   { id: 'gd-kdrama', type: 'series', name: 'Drive • Drama Korea', list: 'kdrama' },
   { id: 'gd-cdrama', type: 'series', name: 'Drive • Drama China', list: 'cdrama' },
   { id: 'gd-anime', type: 'series', name: 'Drive • Anime', list: 'anime' },
+  { id: 'gd-donghua', type: 'series', name: 'Drive • Donghua', list: 'donghua' },
   { id: 'gd-anime-movies', type: 'movie', name: 'Drive • Film Anime', list: 'animemovie' },
 ];
 const MANIFEST = {
