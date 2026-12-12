@@ -38,7 +38,7 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.equal(fr.n, "Frieren: Beyond Journey's End");
   assert.deepEqual(fr.f.map((f) => f[5]), [5, 6]);
   assert.ok(env.kv['names:movie'].includes('inception\tgd_tmdbmovie_27205\tInception\t2010'));
-  assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series|anime|animemovie):\d+|names:(movie|series|anime|animemovie)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
+  assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series|kdrama|cdrama|anime|donghua|animemovie):\d+|names:(movie|series|kdrama|cdrama|anime|donghua|animemovie)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
   // sheet Titles: bahasa asli dari TMDB/AniList
   const tdata = env.sheetApp.sheets.Titles.data;
   assert.equal(tdata[0].at(-1), 'lang');
@@ -138,6 +138,33 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   while (c.s.getState_().stage !== 'idle' && days < 20) { c.env.clock.offsetDays++; days++; for (let i = 0; i < 4; i++) c.s.continueScan(); }
   assert.equal(c.s.getState_().stage, 'idle');
   console.log(`kuota UrlFetch OK (${days + 1} hari simulasi)`);
+}
+
+// ---------- 5b. serial dipecah per bahasa: Korea, Tiongkok, sisanya ----------
+{
+  const { env, s } = setup({ SKIP_PUBLISH: 'true' });
+  s.startScan_(false); runToIdle(s, env);
+  const rows = env.sheetApp.sheets.Titles.data;
+  const L = 17; // kolom lang
+  const bb = rows.find((r) => r && r[col.guess] === 'Breaking Bad');
+  const weird = rows.find((r) => r && r[col.guess] === 'Weird Local Show');
+  bb[L] = 'ko'; weird[L] = 'zh'; weird[col.status] = 'ok'; weird[col.name] = 'Weird Local Show';
+  const e = s.buildEntries_().entries;
+  const names = (k) => String(e['names:' + k]);
+  assert.ok(names('kdrama').includes('breaking bad'), 'ko → kdrama');
+  assert.ok(!names('cdrama').includes('breaking bad'));
+  assert.ok(names('cdrama').includes('weird local show'), 'zh → cdrama');
+  assert.ok(!names('series').includes('breaking bad') && !names('series').includes('weird local show'), 'tidak dobel di Serial');
+  assert.ok(names('series').includes('frieren') === false, 'anime tetap terpisah');
+  // anime berbahasa Tiongkok → Donghua; anime lain tetap di Anime
+  const fr = rows.find((r) => r && r[col.guess] === 'Sousou no Frieren');
+  fr[L] = 'zh';
+  let e2 = s.buildEntries_().entries;
+  assert.ok(String(e2['names:donghua']).includes('frieren') && !String(e2['names:anime']).includes('frieren'), 'anime zh → donghua');
+  fr[L] = 'ja';
+  e2 = s.buildEntries_().entries;
+  assert.ok(String(e2['names:anime']).includes('frieren') && !String(e2['names:donghua']).includes('frieren'), 'anime ja tetap di anime');
+  console.log('pemisahan drama Korea/China OK');
 }
 
 // ---------- 6. Cloudflare error ----------
