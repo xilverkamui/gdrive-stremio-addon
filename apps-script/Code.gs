@@ -227,7 +227,8 @@ var GENERIC_FOLDER = /^(movies?|films?|series|tv|tv shows?|shows?|serial|drama|a
 var EP_PATTERNS = [
   /\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?E?\d{1,3})?(?!\d)/i, // (?!\d): "S04E04nior" juga terbaca
   /\b(\d{1,2})x(\d{2,3})\b/i,
-  /\bseason[ ._-]*(\d{1,2})[ ._-]*(?:episode|ep|e)[ ._-]*(\d{1,3})[a-d]?(?!\d)/i // "Season 06 - Episode 03B"
+  /\bseason[ ._-]*(\d{1,2})[ ._-]*(?:episode|ep|e)[ ._-]*(\d{1,3})[a-d]?(?!\d)/i, // "Season 06 - Episode 03B"
+  /\bS(\d{1,2})[ ._]+(\d{2,3})(?=$|[\s\[(._-])/i // "Gotham S4 01 (A Dark Knight) - Pax Penguina": musim lalu nomor tanpa "E"
 ];
 // Judul + nomor episode gaya anime: "Frieren - 05", "Title - 05v2"
 var ANIME_DASH_EP = /\s-\s(\d{1,4})(?:v\d)?(-\d{1,4})?(?=[\s\[(._]|$)/; // juga rentang "748-749"
@@ -332,7 +333,7 @@ function rangeOk_(a, b) {
 function parseName(fileName, pathParts) {
   pathParts = pathParts || [];
   // "_" dianggap spasi (supaya "Judul_S01E01" terbaca), dan nomor urut "01) " di depan dibuang
-  var base = stripExt(fileName).replace(/_/g, ' ').replace(/^\s*\d{1,3}\)\s+(?=\S)/, '');
+  var base = stripExt(fileName).replace(/_/g, ' ').replace(/^\s*\d{1,3}\)\s+(?=\S)/, '').replace(/^\s*(?:copy of\s+)+(?=\S)/i, ''); // "Copy of " hasil salin di Drive dibuang
   // tag fansub di depan tanpa kurung: "NoSubs Doraemon", "A3SubStream Noblesse", "Oploverz Psycho-Pass"
   base = base.replace(/^\s*(?:\S*?subs?(?:tream)?|oploverz|onanymous|nsfk|anifansia|animesi(?: com)?)\s+(?=\S)/i, '');
   var season = null, episode = null, epIndex = -1, animeStyle = false, epEnd = null;
@@ -380,6 +381,7 @@ function parseName(fileName, pathParts) {
   if (episode !== null) {
     var titleRaw = tidy(cutAtJunk(base.slice(0, epIndex)));
     if (onlyJunk_(titleRaw)) titleRaw = ''; // "[1080p] S01E01" → pakai folder
+    if (/^(?:(?:19|20)?\d{2}[-. ]\d{2}[-. ]\d{2}|\d{6,8})$/.test(titleRaw)) titleRaw = ''; // judul hanya tanggal: "2021-10-11 S2 01" → pakai folder
     var year = null;
     var fy = findYear(titleRaw);
     if (fy && fy.index === 0 && /^(?:19|20)\d{2}$/.test(titleRaw)) fy = null; // judul hanya tahun: "1923 S01E01"
@@ -438,6 +440,12 @@ function parseName(fileName, pathParts) {
     var sps = splitTitleSeason(stripLeadingYear(tidy(spm[1])));
     var spOff = /^ncop$/i.test(spm[2]) ? 100 : (/^nced$/i.test(spm[2]) ? 200 : 0);
     if (sps.title) return { type: 'series', title: sps.title, year: null, season: 0, episode: spOff + (spm[3] ? Number(spm[3]) : 1), anime: fansub };
+  }
+  // Spesial bernomor dengan subjudul: "Baka to Test Special 2 - Mission Impossible Baka" → serial "Baka to Test", season 0, episode 2
+  var spm2 = tidy(cutAtJunk(base)).match(/^(.+?)\s+(SP|Specials?|Spesial|OVA|OAD|ONA)\s?(\d{1,2})\s*-\s*\S.*$/i);
+  if (spm2 && !findYear(base)) {
+    var sps2 = splitTitleSeason(stripLeadingYear(tidy(spm2[1])));
+    if (sps2.title) return { type: 'series', title: sps2.title, year: null, season: 0, episode: Number(spm2[3]), anime: fansub };
   }
   // File ekstra yang namanya hanya "OVA 01", "OAD 1 - Judul", "OP", "NCED 02" → spesial dari serial bernama folder.
   // OVA/OAD/ONA/SP: episode n; OP/NCOP: 100+n; ED/NCED: 200+n.
@@ -769,6 +777,7 @@ function onOpen() {
     .addItem('Proses ulang dari data Raw (tanpa baca drive)', 'menuRegroup')
     .addItem('Lanjutkan sekarang (manual)', 'menuContinue')
     .addItem('Lanjutkan pencocokan yang terhenti', 'menuResumeLookup')
+    .addItem('Cari ulang judul yang belum cocok', 'menuRetryUnmatched')
     .addItem('Terapkan override & publish', 'applyOverrides')
     .addItem('Kirim ke Cloudflare sekarang', 'menuPublish')
     .addItem('Lihat status', 'showStatus')
@@ -903,6 +912,30 @@ function backupTitles_() {
       .sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });
     old.slice(BACKUP_KEEP).forEach(function (s) { ss.deleteSheet(s); });
   } catch (e) { console.log('cadangan Titles gagal: ' + e); }
+}
+
+// Mencoba lagi semua judul 'unmatched' (tanpa override) setelah aturan pencocokan diperbaiki.
+// Judul yang sudah cocok dan baris ber-override tidak disentuh.
+function menuRetryUnmatched() {
+  cfgReset_();
+  var st = getState_();
+  if (st.stage && st.stage !== 'idle') { alert_('Scan masih berjalan (tahap: ' + st.stage + '). Tunggu selesai dulu.'); return; }
+  var sh = sheet_('Titles', TITLE_COLS);
+  var rows = readAll_(sh, TITLE_COLS.length);
+  var n = 0;
+  rows.forEach(function (r) {
+    if (r[T.status] === 'unmatched' && !String(r[T.override] || '').trim()) { r[T.status] = 'pending'; r[T.checked_at] = ''; n++; }
+  });
+  if (!n) { alert_('Tidak ada judul "unmatched" tanpa override.'); return; }
+  if (!confirm_('Cari ulang ' + n + ' judul?', 'Judul yang belum cocok dicari lagi ke TMDB (dan AniList untuk anime). Memakai jatah UrlFetch harian dan bisa makan beberapa jam. Judul yang sudah cocok dan baris ber-override tidak berubah.\n\nLanjutkan?')) { alert_('Dibatalkan. Tidak ada yang diubah.'); return; }
+  backupTitles_();
+  writeAll_(sh, TITLE_COLS.length, rows);
+  st.stage = 'lookup'; st.failRuns = 0; st.errors = 0; st.pending = n;
+  setState_(st);
+  ensureContinuation_();
+  writeStatus_('Pencarian ulang: ' + n + ' judul.');
+  alert_(n + ' judul dicari ulang. Berjalan otomatis di latar belakang.');
+  continueScan();
 }
 
 function startScan_(manual) {
@@ -1168,7 +1201,12 @@ function tmdbPick_(results, guess, year, kind) {
     names.forEach(function (n) { var s = similarity(guess, n); if (s.jaccard > sim.jaccard || s.overlap > sim.overlap) sim = { overlap: Math.max(sim.overlap, s.overlap), jaccard: Math.max(sim.jaccard, s.jaccard) }; });
     var ry = Number(String(r.release_date || r.first_air_date || '').slice(0, 4)) || null;
     var yearOk = year && ry && Math.abs(ry - year) <= 1;
-    if (sim.overlap < 0.75) return;
+    if (sim.overlap < 0.75) {
+      // Nama di file bisa berupa judul alternatif (romaji, terjemahan Indonesia) yang tidak ada di title/original_title hasil pencarian,
+      // padahal TMDB menemukannya lewat judul alternatif. Hasil teratas dengan tahun yang persis sama dipercaya.
+      if (!(i === 0 && year && ry === year && tokens_(guess).length >= 2)) return;
+      sim = { overlap: 0, jaccard: 0.3 };
+    }
     if (!(sim.jaccard >= 0.4 || i === 0 || yearOk)) return;
     var score = sim.jaccard + (yearOk ? 0.5 : 0) - 0.01 * i;
     if (score > bestScore) { bestScore = score; best = r; }

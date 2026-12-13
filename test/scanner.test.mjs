@@ -187,6 +187,40 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('cadangan Titles OK');
 }
 
+// ---------- 5d. judul alternatif (romaji/Indonesia) dan cari ulang yang belum cocok ----------
+{
+  const { env, s } = setup({ SKIP_PUBLISH: 'true' });
+  const r = (id, title, orig, date) => ({ id, title, original_title: orig, release_date: date, poster_path: '/x.jpg', overview: 'o', original_language: 'ja' });
+  // TMDB menemukan lewat judul alternatif: title (en) dan original (jepang) tidak mirip dengan nama file romaji
+  const hit = s.tmdbPick_([r(1, 'Blue Summer', '青夏', '2018-07-01')], 'Ao Natsu', 2018, 'movie');
+  assert.ok(hit && hit.ext_id === 'movie:1', 'hasil teratas + tahun persis dipercaya');
+  assert.equal(s.tmdbPick_([r(1, 'Blue Summer', '青夏', '2018-07-01')], 'Ao Natsu', 2016, 'movie'), null, 'tahun beda → ditolak');
+  assert.equal(s.tmdbPick_([r(1, 'Blue Summer', '青夏', '2018-07-01')], 'Ao Natsu', null, 'movie'), null, 'tanpa tahun → ditolak');
+  assert.equal(s.tmdbPick_([r(9, 'X', 'Y', '2000-01-01'), r(1, 'Blue Summer', '青夏', '2018-07-01')], 'Ao Natsu', 2018, 'movie'), null, 'bukan hasil teratas → ditolak');
+  assert.equal(s.tmdbPick_([r(1, 'Blue', '青', '2018-07-01')], 'Ao', 2018, 'movie'), null, 'satu kata → ditolak');
+
+  s.startScan_(false); runToIdle(s, env);
+  const rows = env.sheetApp.sheets.Titles.data;
+  const unm = rows.filter((x, i) => i > 0 && x && x[col.status] === 'unmatched');
+  assert.ok(unm.length >= 2);
+  unm[0][col.override] = 'none'; // baris ber-override tidak ikut dicari ulang
+  const nOverride = unm.filter((x) => String(x[col.override] || '').trim()).length;
+  env.sheetApp.alerts.length = 0; env.sheetApp.confirm.asked.length = 0;
+  s.menuRetryUnmatched();
+  assert.ok(env.sheetApp.confirm.asked[0].includes('Judul yang belum cocok dicari lagi'), 'ada konfirmasi sebelum mulai');
+  assert.ok(env.sheetApp.alerts.at(-1).startsWith((unm.length - nOverride) + ' judul'), 'hanya yang tanpa override: ' + env.sheetApp.alerts.at(-1));
+  runToIdle(s, env);
+  assert.equal(s.getState_().stage, 'idle');
+  assert.equal(unm[0][col.status], 'unmatched', 'baris ber-override tidak diubah');
+  assert.ok(Object.keys(env.sheetApp.sheets).some((n) => n.startsWith('Titles_cadangan_')), 'cadangan dibuat sebelum cari ulang');
+  env.sheetApp.confirm.answer = 'NO'; env.sheetApp.alerts.length = 0;
+  const before = JSON.stringify(env.sheetApp.sheets.Titles.data);
+  s.menuRetryUnmatched();
+  assert.equal(JSON.stringify(env.sheetApp.sheets.Titles.data), before, 'dibatalkan: tidak ada perubahan');
+  env.sheetApp.confirm.answer = 'YES';
+  console.log('judul alternatif dan cari ulang OK');
+}
+
 // ---------- 6. Cloudflare error ----------
 {
   const queries = [];

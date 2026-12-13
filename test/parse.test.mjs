@@ -16,6 +16,12 @@ const cases = [
   ['Money.Heist.S05E01-E02.mkv', [], { type: 'series', title: 'Money Heist', season: 5, episode: 1 }],
   ['Chernobyl (2019) S01E03 1080p.mkv', [], { type: 'series', title: 'Chernobyl', year: 2019, season: 1, episode: 3 }],
   ['1917.2019.1080p.mkv', [], { type: 'movie', title: '1917', year: 2019 }],
+  // musim + nomor tanpa "E", "Copy of", spesial bernomor dengan subjudul
+  ['Gotham S4 01 (A Dark Knight) - Pax Penguina.mkv', [], { type: 'series', title: 'Gotham', season: 4, episode: 1 }],
+  ["Gotham S4 22 (A Dark Knight) - No Men's Land.mkv", [], { type: 'series', title: 'Gotham', season: 4, episode: 22 }],
+  ['Copy of 210610 乃木坂配信中 - うめのソロキャンプ.mp4', [], { type: 'series', title: '乃木坂配信中', season: 2021, episode: 610 }],
+  ['Baka to Test to Shoukanjuu Special 2 - Mission Impossible Baka.mkv', [], { type: 'series', title: 'Baka to Test to Shoukanjuu', season: 0, episode: 2 }],
+  ['Special Forces (2011).mkv', [], { type: 'movie', title: 'Special Forces', year: 2011 }],
   // anime
   ['[SubsPlease] Sousou no Frieren - 05 (1080p) [ABCD1234].mkv', [], { type: 'series', title: 'Sousou no Frieren', season: 1, episode: 5 }],
   ['[Erai-raws] Kimetsu no Yaiba - 11v2 [720p].mkv', ['Anime'], { type: 'series', title: 'Kimetsu no Yaiba', season: 1, episode: 11 }],
