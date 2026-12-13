@@ -34,20 +34,50 @@ Sheet adalah "database" Anda, KV adalah salinan siap saji untuk Worker. Kalau KV
 
 ## 1. Google Cloud: OAuth client + refresh token
 
-1. Buka https://console.cloud.google.com → buat project baru (mis. `drive-addon`).
-2. **APIs & Services → Library** → aktifkan **Google Drive API**.
-3. **APIs & Services → OAuth consent screen** (Google Auth Platform):
-   - User type **External**, isi nama aplikasi dan email Anda.
-   - Tambahkan diri Anda sebagai Test user.
-   - **PENTING:** ubah *Publishing status* menjadi **In production**. Kalau tetap *Testing*, refresh token mati setiap **7 hari** dan video berhenti diputar. Layar peringatan "app belum diverifikasi" boleh diabaikan karena aplikasi ini hanya untuk Anda sendiri.
-4. **Credentials → Create credentials → OAuth client ID** → tipe **Web application** → pada *Authorized redirect URIs* isi persis `https://developers.google.com/oauthplayground` → Create. Catat **Client ID** dan **Client secret**.
-5. Buka https://developers.google.com/oauthplayground
-   - Klik ikon gerigi (kanan atas) → centang **Use your own OAuth credentials** → isi Client ID dan secret.
-   - Di kolom scope (kiri) ketik `https://www.googleapis.com/auth/drive.readonly` → **Authorize APIs** → pilih akun Google yang punya akses ke Shared Drive → *Advanced → Go to … (unsafe)* → Allow.
-   - **Exchange authorization code for tokens** → salin **Refresh token**.
-   - Lakukan langkah 5 **setelah** langkah 3 (status In production). Token yang dibuat saat masih *Testing* tetap kedaluwarsa 7 hari.
+Hasil akhirnya tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`. Kerjakan berurutan dari A sampai E (±15 menit). Login dengan akun Google yang punya akses ke Shared Drive.
 
-Simpan tiga nilai: `CLIENT_ID`, `CLIENT_SECRET`, `REFRESH_TOKEN`.
+> **Jangan** menempelkan Client secret atau Refresh token ke chat, repo, atau Google Sheet. Simpan langsung di Cloudflare (bagian E).
+
+### A. Buat project dan aktifkan API
+
+1. Buka https://console.cloud.google.com.
+2. Klik pemilih project di bagian atas → **New project** → nama `drive-addon` → **Create**. Pastikan project itu yang terpilih.
+3. Buka **APIs & Services → Library**, cari **Google Drive API** → **Enable**.
+
+### B. Layar persetujuan (consent screen)
+
+1. Buka **APIs & Services → OAuth consent screen** (Google Auth Platform). Jika ada tombol **Get started**, klik.
+2. Isi nama aplikasi (bebas, mis. `Drive Addon`) dan email Anda. Pilih Audience **External**, lalu selesaikan wizard-nya.
+3. Di menu **Audience**, tambahkan email Anda sebagai **Test user**.
+4. Masih di **Audience**, klik **Publish app** sampai statusnya **In production**.
+   - **PENTING, lakukan sebelum bagian D.** Kalau tetap *Testing*, refresh token mati setiap **7 hari** dan video berhenti diputar.
+   - Layar peringatan "app belum diverifikasi" boleh diabaikan karena aplikasi ini hanya untuk Anda sendiri.
+
+### C. Buat OAuth client
+
+1. Di menu **Google Auth Platform**, buka **Clients** → **Create client**. (Di tampilan lama: **APIs & Services → Credentials → Create credentials → OAuth client ID**.)
+2. Application type: **Web application**.
+3. Pada *Authorized redirect URIs* isi persis: `https://developers.google.com/oauthplayground`
+4. Klik **Create**, lalu catat **Client ID** dan **Client secret**.
+
+### D. Ambil refresh token
+
+Kerjakan **setelah** bagian B selesai (status In production). Token yang dibuat saat masih *Testing* tetap kedaluwarsa 7 hari.
+
+1. Buka https://developers.google.com/oauthplayground.
+2. Klik ikon gerigi (kanan atas) → centang **Use your own OAuth credentials** → isi Client ID dan Client secret.
+3. Di kolom scope (kiri) ketik `https://www.googleapis.com/auth/drive.readonly` → **Authorize APIs**.
+4. Pilih akun Google yang punya akses ke Shared Drive. Jika muncul peringatan: *Advanced → Go to … (unsafe)* → **Allow**.
+5. Klik **Exchange authorization code for tokens**, lalu salin **Refresh token**.
+
+### E. Simpan di Cloudflare
+
+Di Worker `gd-index` → **Settings → Variables and Secrets** (setelah Worker dibuat di langkah 2.2):
+
+- `CLIENT_ID` sebagai variabel biasa
+- `CLIENT_SECRET` dan `REFRESH_TOKEN` sebagai **Secret**
+
+Lalu **Deploy**.
 
 ## 2. Cloudflare
 
