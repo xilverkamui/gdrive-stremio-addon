@@ -272,3 +272,23 @@ console.log(`parse: ${ok}/${cases.length} OK`);
   assert.equal(oc[0].info.year, 2018);
   console.log('isi tahun yang hilang: OK');
 }
+
+{
+  const mk = (n, m = '2024-01-01') => ({ parent: 'p', parts: ['Anak'], r: ['', '', '', 0, m], info: parseName(n, ['Anak']) });
+  assert.equal(parseName('(Drakorstation.net) Never Gone S01E01.mkv', []).title, 'Never Gone', 'awalan situs dibuang');
+  const th = ['Charlie dan Eddie - Bagian 2', 'Hari Sibuk Thomas - Bagian 1', 'Menjadi Percy', 'Oh memalukan', 'Lompatan Kayu Jobi', 'Kekacauan Pak Gendut']
+    .map((n, i) => mk('Kereta Thomas & Friends Indonesia ' + n + '.mp4', '2024-01-0' + (i + 1)));
+  detectNumberedEpisodes(th);
+  assert.ok(th.every((x) => x.info.type === 'series' && x.info.title === 'Kereta Thomas & Friends Indonesia'));
+  assert.deepEqual(th.map((x) => x.info.episode), [1, 2, 3, 4, 5, 6], 'urut tanggal ubah');
+  const ug = ['01 Kota Bintang Jatuh', '02 Mimpi Malam', '03 Monster Api', '04 Ragon', '05 Pembenci', '06 Pertarungan'].map((n) => mk('Ultraman Ginga ' + n + '.mp4'));
+  detectNumberedEpisodes(ug);
+  assert.deepEqual(ug.map((x) => x.info.episode), [1, 2, 3, 4, 5, 6]);
+  const wk = ['Maju Kena (1983)', 'Gengsi Dong (1980)', 'Dongkrak Antik (1982)', 'Chips (1982)', 'Pintar Bodoh (1980)', 'Manusia 6 Juta (1981)'].map((n) => mk('Warkop DKI ' + n + '.mkv'));
+  detectNumberedEpisodes(wk);
+  assert.ok(wk.every((x) => x.info.type === 'movie'), 'film bertahun tetap film');
+  const few = ['A', 'B', 'C'].map((n) => mk('Judul Panjang Sekali ' + n + '.mp4'));
+  detectNumberedEpisodes(few);
+  assert.ok(few.every((x) => x.info.type === 'movie'), 'kurang dari 6 file: tidak dijadikan serial');
+  console.log('serial tanpa nomor episode: OK');
+}

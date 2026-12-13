@@ -211,7 +211,9 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.ok(env.sheetApp.alerts.at(-1).startsWith((unm.length - nOverride) + ' judul'), 'hanya yang tanpa override: ' + env.sheetApp.alerts.at(-1));
   runToIdle(s, env);
   assert.equal(s.getState_().stage, 'idle');
-  assert.equal(unm[0][col.status], 'unmatched', 'baris ber-override tidak diubah');
+  assert.equal(unm[0][col.status], 'unmatched', 'baris ber-override tidak diubah oleh cari ulang');
+  s.applyOverrides(); runToIdle(s, env);
+  assert.equal(unm[0][col.status], 'local', "override 'none' → status 'local', bukan 'unmatched'");
   assert.ok(Object.keys(env.sheetApp.sheets).some((n) => n.startsWith('Titles_cadangan_')), 'cadangan dibuat sebelum cari ulang');
   env.sheetApp.confirm.answer = 'NO'; env.sheetApp.alerts.length = 0;
   const before = JSON.stringify(env.sheetApp.sheets.Titles.data);

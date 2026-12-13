@@ -43,6 +43,7 @@ var CONFIG_ROWS = [
   ['TMDB_LANG', 'Bahasa judul/sinopsis TMDB. Bawaan: en-US (mis. id-ID).'],
   ['ANIME_PATTERN', 'Kata (regex, pisahkan dengan |) pada label drive atau nama folder yang menandai anime. Judul bertanda anime dicari ke AniList lebih dulu dan tampil di katalog Anime. Bawaan: anime|donghua|ova'],
   ['ANILIST_FALLBACK', 'Judul yang tidak ditemukan di TMDB: anime = hanya judul bertanda anime yang dicari ke AniList (lebih cepat; AniList hanya berisi anime), all = semua dicoba ke AniList, judul bertanda anime tetap didahulukan. Bawaan: anime.'],
+  ['GROUP_TITLED_EPISODES', 'Serial tanpa nomor episode: jika ≥ sekian file di satu folder berawalan nama yang sama (≥2 kata) dan tanpa tahun, dijadikan satu serial (episode diurutkan menurut tanggal ubah). 0 = nonaktif. Bawaan: 6.'],
   ['ANILIST_SLEEP_MS', 'Batas ANILIST (bukan Google): jeda antar permintaan supaya tidak melewati ±30 permintaan/menit. Bawaan: 2400.'],
   ['NOTIFY_EMAIL', 'Alamat email untuk pemberitahuan saat scan selesai atau berhenti karena error. Kosong = tanpa email.']
 ];
@@ -52,7 +53,7 @@ var CONFIG_SECTIONS = [
   ['Wajib', 'Tanpa ini scanner tidak bisa berjalan.', ['TMDB_KEY', 'DRIVES']],
   ['Cloudflare (tujuan kirim data)', 'Tiga baris pertama tidak perlu diisi jika SKIP_PUBLISH=true.', ['CF_ACCOUNT_ID', 'CF_KV_NAMESPACE_ID', 'CF_API_TOKEN', 'SKIP_PUBLISH', 'KV_DAILY_LIMIT']],
   ['Batas Google Apps Script', 'Kuota harian akun Google pribadi. Biarkan kosong untuk nilai bawaan.', ['FETCH_DAILY_LIMIT', 'RUNTIME_DAILY_MS']],
-  ['Sumber metadata (TMDB & AniList)', 'Opsional.', ['TMDB_LANG', 'ANIME_PATTERN', 'ANILIST_FALLBACK', 'ANILIST_SLEEP_MS']],
+  ['Sumber metadata (TMDB & AniList)', 'Opsional.', ['TMDB_LANG', 'ANIME_PATTERN', 'ANILIST_FALLBACK', 'ANILIST_SLEEP_MS', 'GROUP_TITLED_EPISODES']],
   ['Lainnya', 'Opsional.', ['NOTIFY_EMAIL']]
 ];
 var CFG_CACHE = null;
@@ -224,6 +225,9 @@ function bucketKey(id) {
 var JUNK = /\b(240p|360p|bd|480p|576p|720p|1080p|1080i|2160p|4k|uhd|hdr10?|dv|bluray|blu-ray|bdrip|brrip|webrip|web-dl|webdl|web|hdrip|hdtv|dvdrip|dvd|remux|x264|x265|h264|h265|hevc|avc|10bit|8bit|aac|ac3|eac3|dd5|ddp5|dts|atmos|truehd|flac|amzn|nf|dsnp|hmax|repack|proper|extended|unrated|internal|multi|dual|sub|subs|indo|esub|hc|kusonime|animesave|pahe|samehadaku|meownime|oploverz|\d{3,4}p|hardsub|softsub|subbed|subtitles?|english subtitles?|eng ?subs?)\b/i;
 var JUNK_G = new RegExp(JUNK.source, 'gi');
 var GENERIC_FOLDER = /^(movies?|films?|series|tv|tv shows?|shows?|serial|drama|anime|cartoons?|kartun|kids|new|baru|download|downloads|video|videos|complete|season[ ._-]*\d+|s\d{1,2}|specials?|extras?|subs?|subtitles?|sample)$/i;
+var SITE_TLD = 'net|com|org|info|id|me|tv|co|xyz|site|club|top|vip|cc|to|in|biz|io';
+var SITE_TAG_LEAD = new RegExp('^\\s*[\\(\\[]\\s*[\\w-]+\\.(?:' + SITE_TLD + ')\\s*[\\)\\]]\\s*(?=\\S)', 'i');
+var SITE_TAG_TAIL = new RegExp('\\s*[\\(\\[]\\s*[\\w-]+\\.(?:' + SITE_TLD + ')\\s*[\\)\\]]\\s*$', 'i');
 var EP_PATTERNS = [
   /\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?E?\d{1,3})?(?!\d)/i, // (?!\d): "S04E04nior" juga terbaca
   /\b(\d{1,2})x(\d{2,3})\b/i,
@@ -334,6 +338,7 @@ function parseName(fileName, pathParts) {
   pathParts = pathParts || [];
   // "_" dianggap spasi (supaya "Judul_S01E01" terbaca), dan nomor urut "01) " di depan dibuang
   var base = stripExt(fileName).replace(/_/g, ' ').replace(/^\s*\d{1,3}\)\s+(?=\S)/, '').replace(/^\s*(?:copy of\s+)+(?=\S)/i, ''); // "Copy of " hasil salin di Drive dibuang
+  base = base.replace(SITE_TAG_LEAD, '').replace(SITE_TAG_TAIL, ''); // "(Drakorstation.net) Judul" → "Judul"
   // tag fansub di depan tanpa kurung: "NoSubs Doraemon", "A3SubStream Noblesse", "Oploverz Psycho-Pass"
   base = base.replace(/^\s*(?:\S*?subs?(?:tream)?|oploverz|onanymous|nsfk|anifansia|animesi(?: com)?)\s+(?=\S)/i, '');
   var season = null, episode = null, epIndex = -1, animeStyle = false, epEnd = null;
@@ -546,7 +551,50 @@ function groupOk_(g, crossFolder) {
   if (padded || (end && !strictAll)) return true; // "… 12 END" = episode terakhir
   return distinct >= 5 && !strictAll;
 }
-function detectNumberedEpisodes(items) {
+function detectNumberedEpisodes(items, opts) {
+  // (g) Serial berjudul tanpa nomor episode: "Kereta Thomas & Friends Indonesia Charlie dan Eddie - Bagian 2",
+  // "Spongebob Bahasa Indonesia - Adu Domba", "Ultraman Ginga 01 Kota Bintang Jatuh".
+  // Syarat: ≥ GROUP_TITLED_EPISODES file (bawaan 6) di folder yang sama, tanpa tahun, berawalan ≥2 kata yang sama.
+  // Folder yang berisi banyak film bertahun dengan awalan sama (mis. "Warkop DKI") dianggap koleksi film, bukan serial.
+  // Episode = nomor setelah awalan bila semua file punya nomor berbeda; jika tidak, urutan tanggal ubah lalu nama.
+  var minTitled = (opts && opts.titledMin !== undefined) ? opts.titledMin : 6;
+  if (minTitled > 0) {
+    var cl = {}, yc = {};
+    items.forEach(function (it) {
+      var info = it.info;
+      if (!info || info.type !== 'movie' || info.grouped) return;
+      var ws = String(info.title).split(/\s+/).filter(Boolean);
+      if (ws.length < 3) return;
+      var ck = (it.parent || '') + '|' + normTitle(ws[0] + ' ' + ws[1]);
+      if (info.year) { yc[ck] = (yc[ck] || 0) + 1; return; }
+      (cl[ck] || (cl[ck] = [])).push({ it: it, ws: ws });
+    });
+    Object.keys(cl).forEach(function (ck) {
+      var g = cl[ck];
+      if (g.length < minTitled || (yc[ck] || 0) >= 3) return;
+      var pre = 0, ref = g[0].ws;
+      while (pre < ref.length && g.every(function (x) { return x.ws.length > pre && normTitle(x.ws[pre]) === normTitle(ref[pre]); })) pre++;
+      if (pre < 2 || g.some(function (x) { return x.ws.length <= pre; })) return;
+      var title = tidy(ref.slice(0, pre).join(' ').replace(/[\s\-–:]+$/, ''));
+      if (normTitle(title).length < 3) return;
+      var nums = {}, allNum = true;
+      g.forEach(function (x) {
+        var w = x.ws[pre];
+        if (/^\d{1,3}$/.test(w) && !nums[Number(w)]) nums[Number(w)] = 1; else allNum = false;
+      });
+      var ts = splitTitleSeason(title);
+      var order = g.slice().sort(function (a, b) {
+        var ma = String(a.it.r && a.it.r[4] || ''), mb = String(b.it.r && b.it.r[4] || '');
+        return ma < mb ? -1 : ma > mb ? 1 : (String(a.it.info.title) < String(b.it.info.title) ? -1 : 1);
+      });
+      order.forEach(function (x, i) {
+        var sp = seasonFromPath(x.it.parts || []);
+        x.it.info = { type: 'series', title: ts.title, year: null, season: ts.season !== null ? ts.season : (sp !== null ? sp : 1), episode: allNum ? Number(x.ws[pre]) : i + 1, anime: !!x.it.info.anime };
+        changed++;
+      });
+    });
+  }
+
   var changed = 0;
   var cands = [];
   items.forEach(function (it) {
@@ -1119,7 +1167,7 @@ function stageGroup_(st, ctx) {
     while (p && folders[p] && guard++ < 40) { parts.unshift(folders[p].name); p = folders[p].parent; }
     items.push({ r: r, parts: parts, parent: r[5], info: parseName(String(r[1]), parts) });
   });
-  detectNumberedEpisodes(items);
+  detectNumberedEpisodes(items, { titledMin: Number(cfg('GROUP_TITLED_EPISODES', 6)) });
   fillMissingYears(items);
   items.forEach(function (it) {
     var r = it.r, parts = it.parts, info = it.info;
@@ -1302,14 +1350,14 @@ function stageLookup_(st, ctx) {
   var pending = [];
   rows.forEach(function (r, i) { if (r[T.status] === 'pending') pending.push(i); });
 
-  function apply(i, hit, ov) {
+  function apply(i, hit, ov) { // ov 'none' → status 'local': sengaja tanpa metadata, beda dari 'unmatched' (belum ketemu)
     var r = rows[i];
     if (hit) {
       r[T.src] = hit.src; r[T.ext_id] = hit.ext_id; r[T.name] = hit.name; r[T.year] = hit.year;
       r[T.poster] = hit.poster; r[T.backdrop] = hit.backdrop; r[T.overview] = hit.overview; r[T.status] = 'ok'; r[T.lang] = hit.lang || '';
     } else {
       r[T.src] = 'local'; r[T.ext_id] = ''; r[T.name] = ''; r[T.year] = ''; r[T.poster] = ''; r[T.backdrop] = ''; r[T.overview] = ''; r[T.lang] = '';
-      r[T.status] = 'unmatched';
+      r[T.status] = (ov && ov.type === 'none') ? 'local' : 'unmatched';
     }
     r[T.applied_override] = r[T.override]; r[T.checked_at] = nowIso;
     mark(i);
@@ -1341,7 +1389,7 @@ function stageLookup_(st, ctx) {
     if (ovText === '' ) { rest.push(i); continue; }
     var ov = parseOverride_(ovText);
     if (!ov) { r[T.status] = 'unmatched'; r[T.applied_override] = ovText; r[T.overview] = 'Format override tidak dikenal: ' + ovText; mark(i); continue; }
-    if (ov.type === 'none') { apply(i, null); continue; }
+    if (ov.type === 'none') { apply(i, null, ov); continue; }
     if (timeLeft_(ctx) < 15000 || fetchRoom_() < 1) { rest.push(i); continue; }
     if (ov.type === 'tmdb') {
       bumpFetch_(1);
