@@ -4,11 +4,11 @@ Versi ini sudah dipasang dan dites, berjalan baik di Nuvio (HP dan Android TV), 
 
 | | |
 |---|---|
-| Nama | v3.1.0-stable |
+| Nama | v3.1.1-stable |
 | Tanggal | 13 Desember 2026 |
-| Commit | `d352c6341e5e67b803f4a8b2a4ca4e3a9b95bd45` (main setelah PR #19) |
-| `worker.js` | manifest versi 3.1.0 |
-| Belum termasuk | PR #20 (sembunyikan ID Shared Drive di deskripsi stream) |
+| Commit | `00d6352b3350163310b2ea6a6873490a12a3e43e` (main setelah PR #21) |
+| `worker.js` | manifest versi 3.1.0 (ditambah PR #20: ID Shared Drive disembunyikan) |
+| Termasuk | katalog Drama Korea, Drama China, Donghua; ID drive disembunyikan; cadangan otomatis sheet Titles; STREAM_MODE |
 
 ## Kembali ke versi ini
 
