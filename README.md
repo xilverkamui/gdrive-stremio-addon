@@ -198,6 +198,10 @@ Variabel `STREAM_MODE` di Worker (opsional, variabel biasa):
 - `direct`: hanya Langsung. Jika token gagal dibuat, otomatis kembali ke Via Worker supaya tetap bisa diputar.
 - `worker`: hanya Via Worker.
 
+Cara mengubahnya: Cloudflare → Worker `gd-index` → **Settings → Variables and Secrets** → tambah variabel biasa `STREAM_MODE` dengan nilai `both`, `direct`, atau `worker` → **Deploy**. Tidak perlu menambahkan ulang addon di Nuvio, karena daftar stream diminta saat judul dibuka.
+
+Teks stream menampilkan ukuran file, dan nama drive hanya jika `DRIVES` diisi dengan label (`Film=0AB…`). ID Shared Drive tanpa label tidak ditampilkan.
+
 Keamanan jalur Langsung: token sementara (±1 jam, izin baca Drive) ikut terkirim ke perangkat pemutar. Token hanya bisa didapat lewat URL addon yang berisi `SECRET`, jadi jangan bagikan URL itu.
 
 ## Mengoreksi judul yang salah / anime tak ditemukan

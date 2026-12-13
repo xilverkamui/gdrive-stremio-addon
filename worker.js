@@ -193,7 +193,9 @@ async function streams(env, type, rawId, origin) {
   }
   const out = [];
   for (const [fileId, drive, name, size] of files) {
-    const info = [drive, fmtSize(size)].filter(Boolean).join(' • ');
+    // Kolom drive berisi ID Shared Drive jika DRIVES tidak diberi label; ID tidak berguna dibaca → disembunyikan, label tetap tampil.
+    const label = /^[A-Za-z0-9_-]{18,}$/.test(String(drive || '')) ? '' : drive;
+    const info = [label, fmtSize(size)].filter(Boolean).join(' • ');
     if (token) {
       out.push({
         name: 'Drive\nLangsung',
