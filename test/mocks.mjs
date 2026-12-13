@@ -9,6 +9,9 @@ export function makeSheetApp() {
     sh.getMaxColumns = () => 26;
     sh.insertRowsAfter = (after, n) => { sh.maxRows += n; };
     sh.hideSheet = () => { sh.hidden = true; };
+    sh.getName = () => sh.name;
+    sh.setName = (n) => { delete sheets[sh.name]; sh.name = n; sheets[n] = sh; };
+    sh.copyTo = (target) => { const c = mkSheet('Copy of ' + sh.name); sheets[c.name] = c; c.data = JSON.parse(JSON.stringify(sh.data)); return c; };
     sh.setFrozenRows = (n) => { sh.frozen = n; };
     sh.getLastRow = () => {
       for (let i = sh.data.length - 1; i >= 0; i--) if ((sh.data[i] || []).some((v) => v !== '' && v !== undefined)) return i + 1;
@@ -33,6 +36,8 @@ export function makeSheetApp() {
     getUrl: () => 'https://docs.google.com/spreadsheets/d/TEST',
     getSheetByName: (n) => sheets[n] || null,
     insertSheet: (n) => (sheets[n] = mkSheet(n)),
+    getSheets: () => Object.values(sheets),
+    deleteSheet: (sh) => { delete sheets[sh.name]; },
   };
   const alerts = [];
   const confirm = { answer: 'YES', asked: [] };

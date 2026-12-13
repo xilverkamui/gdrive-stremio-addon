@@ -167,6 +167,26 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   console.log('pemisahan drama Korea/China OK');
 }
 
+// ---------- 5c. cadangan Titles sebelum scan besar ----------
+{
+  const { env, s } = setup({ SKIP_PUBLISH: 'true' });
+  const backups = () => Object.keys(env.sheetApp.sheets).filter((n) => n.startsWith('Titles_cadangan_'));
+  s.startScan_(false);
+  assert.equal(backups().length, 0, 'scan pertama: Titles masih kosong, tidak ada cadangan');
+  runToIdle(s, env);
+  const bb = env.sheetApp.sheets.Titles.data.find((r) => r && r[col.guess] === 'Breaking Bad');
+  bb[col.override] = 'tmdb:tv:1396';
+  env.clock.offsetMs += 5000; s.startScan_(false);
+  assert.equal(backups().length, 1, 'scan penuh membuat cadangan');
+  const cp = env.sheetApp.sheets[backups()[0]].data.find((r) => r && r[col.guess] === 'Breaking Bad');
+  assert.equal(cp[col.override], 'tmdb:tv:1396', 'cadangan memuat override');
+  runToIdle(s, env);
+  for (let i = 0; i < 3; i++) { env.clock.offsetMs += 5000; s.menuRegroup(); runToIdle(s, env); }
+  assert.equal(backups().length, 2, 'hanya 2 cadangan terbaru disimpan');
+  assert.ok(env.sheetApp.sheets.Titles.data.find((r) => r && r[col.guess] === 'Breaking Bad')[col.override] === 'tmdb:tv:1396', 'override tetap ada');
+  console.log('cadangan Titles OK');
+}
+
 // ---------- 6. Cloudflare error ----------
 {
   const queries = [];

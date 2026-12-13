@@ -859,6 +859,7 @@ function menuRegroup() {
     if (st.stage && st.stage !== 'idle' && st.stage !== 'lookup') { alert_('Scan sedang berjalan (tahap: ' + st.stage + '). Tunggu sampai selesai.'); return; }
     n = readAll_(sheet_('Raw', RAW_COLS, true), RAW_COLS.length).length;
     if (!n) { alert_('Data Raw kosong. Jalankan "2. Mulai scan penuh" dulu.'); return; }
+    backupTitles_();
     setState_({ stage: 'group', rawRows: n, startedAt: new Date().toISOString(), errors: 0 });
     ensureContinuation_();
     writeStatus_('Memproses ulang dari data Raw (' + n + ' item).');
@@ -884,12 +885,33 @@ function menuResumeLookup() {
   continueScan();
 }
 
+// Pengaman: salin sheet Titles (termasuk kolom override dan hasil pencocokan) sebelum operasi besar.
+// Hasilnya sheet "Titles_cadangan_<tanggal>_<jam UTC>"; hanya BACKUP_KEEP salinan terbaru yang disimpan.
+// Kegagalan membuat cadangan tidak boleh menghentikan scan.
+var BACKUP_PREFIX = 'Titles_cadangan_';
+var BACKUP_KEEP = 2;
+function backupTitles_() {
+  try {
+    var ss = ss_(), src = ss.getSheetByName('Titles');
+    if (!src || src.getLastRow() < 2) return;
+    var iso = new Date().toISOString();
+    var name = BACKUP_PREFIX + iso.slice(0, 10) + '_' + iso.slice(11, 19).replace(/:/g, '');
+    if (ss.getSheetByName(name)) return;
+    var copy = src.copyTo(ss);
+    copy.setName(name);
+    var old = ss.getSheets().filter(function (s) { return s.getName().indexOf(BACKUP_PREFIX) === 0; })
+      .sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });
+    old.slice(BACKUP_KEEP).forEach(function (s) { ss.deleteSheet(s); });
+  } catch (e) { console.log('cadangan Titles gagal: ' + e); }
+}
+
 function startScan_(manual) {
   ensureConfig_();
   var st = getState_();
   if (st.stage && st.stage !== 'idle') return 'Scan sebelumnya masih berjalan.';
   var drives = parseDrives(cfg('DRIVES', ''));
   if (!drives.length) { var m = 'DRIVES belum diisi di Script Properties.'; if (manual) alert_(m); return m; }
+  backupTitles_();
   var raw = sheet_('Raw', RAW_COLS, true);
   raw.getRange(1, 1, 1, RAW_COLS.length).setValues([RAW_COLS]);
   var last = raw.getLastRow();
