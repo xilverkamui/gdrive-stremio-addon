@@ -103,6 +103,7 @@ const direct = sm[0], viaW = sm[1];
 assert.ok(direct.url.startsWith('https://www.googleapis.com/drive/v3/files/') && direct.url.includes('alt=media'));
 assert.equal(direct.behaviorHints.proxyHeaders.request.Authorization, 'Bearer tok1');
 assert.ok(direct.title.startsWith('Langsung (Google)'));
+assert.ok(!/0A[A-Za-z0-9_-]{16,}/.test(sm.map((x) => x.title).join(' ')), 'ID Shared Drive tidak tampil di judul stream');
 assert.ok(viaW.url.startsWith(B + '/file/'));
 assert.ok(viaW.url.endsWith(encodeURIComponent('Inception (2010) 1080p.mkv')));
 assert.ok(viaW.title.startsWith('Via Worker • Film'));
