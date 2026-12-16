@@ -41,8 +41,10 @@ const CORS = {
   'access-control-allow-methods': 'GET, HEAD, OPTIONS',
   'access-control-expose-headers': 'Content-Length, Content-Range, Accept-Ranges',
 };
-const json = (obj, status = 200) =>
-  new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...CORS } });
+// Katalog boleh disimpan sebentar (data hanya berubah setelah "Kirim ke Cloudflare"). Meta/stream/status tetap no-store.
+const CACHE_CATALOG = 'public, max-age=300, stale-while-revalidate=3600';
+const json = (obj, status = 200, cache = 'no-store') =>
+  new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, ...CORS } });
 const text = (s, status = 200) => new Response(s, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...CORS } });
 const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 
@@ -300,7 +302,8 @@ export default {
         const cat = CATALOGS.find((x) => x.type === a && x.id === strip(b));
         if (!cat) return json({ metas: [] });
         const extra = parseExtra(strip(c));
-        return json(await catalog(env, cat, extra));
+        // hasil pencarian (extra.search) tidak disimpan; daftar katalog biasa disimpan 5 menit
+        return json(await catalog(env, cat, extra), 200, extra.search ? 'no-store' : CACHE_CATALOG);
       }
       if (kind === 'meta' && a && b) {
         return json(await meta(env, a, strip(b)));
