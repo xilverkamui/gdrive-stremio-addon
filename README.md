@@ -212,6 +212,14 @@ Cara mengubahnya: Cloudflare → Worker `gd-index` → **Settings → Variables 
 
 Teks stream menampilkan ukuran file, dan nama drive hanya jika `DRIVES` diisi dengan label (`Film=0AB…`). ID Shared Drive tanpa label tidak ditampilkan.
 
+**Menghapus cache katalog (purge).** Katalog disimpan 1 jam di Cloudflare dan di aplikasi (lihat `Cache-Control` di `worker.js`). Setelah memublikasikan di luar jadwal bulanan dan Home belum berubah, buka di browser:
+
+```
+https://<nama-worker>.<akun>.workers.dev/<SECRET>/purge
+```
+
+Hasilnya `{"ok":true,...}`. Purge ini hanya menghapus cache di Cloudflare; Nuvio bisa masih menyimpan salinan sampai 1 jam, jadi tutup lalu buka lagi aplikasinya (atau hapus cache aplikasinya). Syarat: **Settings → Runtime → Cache** di Worker harus *Enabled*; bila tidak, endpoint menjawab 501 dan tidak ada yang perlu dihapus. Alamat ini dilindungi `SECRET` yang sama seperti endpoint lain, jadi jangan dibagikan. Alternatif tanpa endpoint: deploy versi baru Worker (cache terikat pada versi).
+
 Keamanan jalur Langsung: token sementara (±1 jam, izin baca Drive) ikut terkirim ke perangkat pemutar. Token hanya bisa didapat lewat URL addon yang berisi `SECRET`, jadi jangan bagikan URL itu.
 
 ## Mengoreksi judul yang salah / anime tak ditemukan
