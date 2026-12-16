@@ -23,6 +23,18 @@ const j = async (path) => (await get(path)).json();
 // ---- akses ----
 assert.equal((await worker.fetch(new Request('https://x.dev/salah/manifest.json'), env)).status, 404);
 assert.equal((await worker.fetch(new Request('https://x.dev/'), env)).status, 200);
+{ // endpoint purge
+  const calls = [];
+  const ok = await worker.fetch(new Request(B + '/purge'), env, { cache: { purge: async (o) => { calls.push(o); return { success: true }; } } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(calls, [{ purgeEverything: true }]);
+  assert.equal((await worker.fetch(new Request(B + '/purge'), env)).status, 501, 'tanpa ctx.cache: pesan jelas, bukan crash');
+  assert.equal((await worker.fetch(new Request('https://x.dev/salah/purge'), env, { cache: { purge: async () => { calls.push('x'); } } })).status, 404);
+  assert.equal(calls.length, 1, 'kode rahasia salah: purge tidak dijalankan');
+  const lim = await (await worker.fetch(new Request(B + '/purge'), env, { cache: { purge: async () => ({ success: false }) } })).json();
+  assert.equal(lim.ok, false);
+  console.log('endpoint purge OK');
+}
 const man = await j('/manifest.json');
 assert.deepEqual(man.catalogs.map((c) => c.id), ['gd-movies', 'gd-series', 'gd-kdrama', 'gd-cdrama', 'gd-anime', 'gd-donghua', 'gd-anime-movies']);
 assert.deepEqual(man.idPrefixes, ['gd_']);

@@ -274,7 +274,7 @@ async function proxyFile(request, env, fileId, fileName) {
 // Router
 // ---------------------------------------------------------------------
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const url = new URL(request.url);
     const parts = url.pathname.split('/').filter(Boolean).map(safeDecode);
@@ -287,6 +287,14 @@ export default {
     try {
       // nama addon bisa diganti lewat variabel ADDON_NAME di Cloudflare (Settings → Variables and Secrets), tanpa ubah kode
       if (kind === 'manifest.json') return json(env.ADDON_NAME ? { ...MANIFEST, name: String(env.ADDON_NAME) } : MANIFEST);
+
+      // Hapus cache katalog di Cloudflare (Workers Cache). Buka alamatnya di browser setelah memublikasikan di luar jadwal.
+      if (kind === 'purge') {
+        const c = (ctx && ctx.cache) || null;
+        if (!c || typeof c.purge !== 'function') return json({ ok: false, info: 'Purge tidak tersedia di runtime ini. Aktifkan Cache di Settings → Runtime lalu Deploy, atau deploy versi baru Worker.' }, 501);
+        const r = await c.purge({ purgeEverything: true });
+        return json({ ok: !r || r.success !== false, info: r && r.success === false ? 'Purge ditolak (kemungkinan kena batas laju). Coba lagi beberapa menit lagi.' : 'Cache katalog dihapus. Muat ulang Nuvio.' });
+      }
 
       if (kind === 'status') {
         const s = await env.INDEX.get('status', 'json');
