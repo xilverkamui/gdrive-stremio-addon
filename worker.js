@@ -31,6 +31,8 @@ function fnv1a(str) {
   }
   return h >>> 0;
 }
+// Kunci penyimpanan satu judul: jenis + ID (film dan serial TMDB bisa berangka sama). HARUS identik dengan storeKey_ di Code.gs.
+function storeKey(type, id) { return (type === 'movie' ? 'movie' : 'series') + '|' + id; }
 function bucketKey(id) {
   return 'b:' + (fnv1a(id) % BUCKETS).toString(16).padStart(3, '0');
 }
@@ -61,16 +63,16 @@ const CATALOGS = [
 ];
 const MANIFEST = {
   id: 'local.gdrive.pribadi',
-  version: '3.1.0',
+  version: '3.2.0',
   name: 'Drive Pribadi',
   description: 'Film, serial, dan anime dari Google Shared Drive pribadi.',
   resources: [
     'catalog',
-    { name: 'meta', types: ['movie', 'series'], idPrefixes: ['gd_'] },
-    { name: 'stream', types: ['movie', 'series'], idPrefixes: ['gd_'] },
+    { name: 'meta', types: ['movie', 'series'], idPrefixes: ['gd_', 'tmdb:'] },
+    { name: 'stream', types: ['movie', 'series'], idPrefixes: ['gd_', 'tmdb:'] },
   ],
   types: ['movie', 'series'],
-  idPrefixes: ['gd_'],
+  idPrefixes: ['gd_', 'tmdb:'],
   catalogs: CATALOGS.map((c) => ({ type: c.type, id: c.id, name: c.name, extra: [{ name: 'search' }, { name: 'skip' }] })),
   behaviorHints: { configurable: false },
 };
@@ -94,9 +96,10 @@ function fmtSize(n) {
 const kvJson = (env, key) => env.INDEX.get(key, { type: 'json', cacheTtl: 300 });
 const kvText = (env, key) => env.INDEX.get(key, { type: 'text', cacheTtl: 300 });
 
-async function getItem(env, id) {
-  const bucket = await kvJson(env, bucketKey(id));
-  return bucket && bucket[id] ? bucket[id] : null;
+async function getItem(env, type, id) {
+  const sk = storeKey(type, id);
+  const bucket = await kvJson(env, bucketKey(sk));
+  return bucket && bucket[sk] ? bucket[sk] : null;
 }
 
 // ---------------------------------------------------------------------
@@ -144,7 +147,7 @@ async function catalog(env, cat, extra) {
 const releasedFor = (season, ep) => new Date(946684800000 + ((season || 0) * 10000 + (ep || 0)) * 60000).toISOString();
 
 async function meta(env, type, id) {
-  const it = await getItem(env, id);
+  const it = await getItem(env, type, id);
   if (!it) return { meta: null };
   const m = { id, type: it.t, name: it.n };
   if (it.p) m.poster = it.p;
@@ -183,7 +186,7 @@ async function streams(env, type, rawId, origin) {
     if (!m) return { streams: [] };
     id = m[1]; season = Number(m[2]); episode = Number(m[3]);
   }
-  const it = await getItem(env, id);
+  const it = await getItem(env, type, id);
   if (!it) return { streams: [] };
   const files = it.f.filter((f) => (type === 'series' ? (f[4] ?? 1) === season && f[5] === episode : true));
   if (!files.length) return { streams: [] };

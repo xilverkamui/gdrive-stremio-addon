@@ -26,18 +26,19 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.equal(env.sheetApp.sheets.Skipped.data.slice(1).filter((r) => r && r[0]).length, 1);
 
   // bucket + katalog + pencarian
-  const id = 'gd_tmdbmovie_27205';
-  const bucket = JSON.parse(env.kv[s.bucketKey(id)]);
-  assert.equal(bucket[id].n, 'Inception');
-  assert.equal(bucket[id].f.length, 1);
+  const id = 'tmdb:27205';
+  const sk = s.storeKey_('movie', id);
+  const bucket = JSON.parse(env.kv[s.bucketKey(sk)]);
+  assert.equal(bucket[sk].n, 'Inception');
+  assert.equal(bucket[sk].f.length, 1);
   const cat = JSON.parse(env.kv['cat:movie:0']);
   assert.ok(cat.some((m) => m.id === id && m.type === 'movie' && m.releaseInfo === '2010'));
-  const bb = JSON.parse(env.kv[s.bucketKey('gd_tmdbtv_1396')])['gd_tmdbtv_1396'];
+  const bb = JSON.parse(env.kv[s.bucketKey(s.storeKey_('series', 'tmdb:1396'))])[s.storeKey_('series', 'tmdb:1396')];
   assert.deepEqual(bb.f.map((f) => [f[4], f[5]]), [[1, 1], [1, 2]]);
-  const fr = JSON.parse(env.kv[s.bucketKey('gd_anilist_154587')])['gd_anilist_154587'];
+  const fr = JSON.parse(env.kv[s.bucketKey(s.storeKey_('series', 'gd_anilist_154587'))])[s.storeKey_('series', 'gd_anilist_154587')];
   assert.equal(fr.n, "Frieren: Beyond Journey's End");
   assert.deepEqual(fr.f.map((f) => f[5]), [5, 6]);
-  assert.ok(env.kv['names:movie'].includes('inception\tgd_tmdbmovie_27205\tInception\t2010'));
+  assert.ok(env.kv['names:movie'].includes('inception\ttmdb:27205\tInception\t2010'));
   assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series|kdrama|cdrama|anime|donghua|animemovie):\d+|names:(movie|series|kdrama|cdrama|anime|donghua|animemovie)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
   // sheet Titles: bahasa asli dari TMDB/AniList
   const tdata = env.sheetApp.sheets.Titles.data;
@@ -90,7 +91,7 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   const row = sh.data[idx];
   assert.equal(row[col.status], 'ok');
   assert.equal(row[col.ext], 'movie:999');
-  assert.ok(env.kv[s.bucketKey('gd_tmdbmovie_999')].includes('Obscure Indie Film'));
+  assert.ok(env.kv[s.bucketKey(s.storeKey_('movie', 'tmdb:999'))].includes('Obscure Indie Film'));
   const changed = Object.keys(env.kv).filter((k) => env.kv[k] !== kvBefore[k]);
   assert.ok(changed.length <= 6, 'hanya bagian terkait yang berubah: ' + changed.join(','));
   assert.equal(JSON.parse(env.kv.status).unmatched, 1);
@@ -105,7 +106,7 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   files.DF.push(F('Interstellar (2014).mkv', 'fMov'));
   const tmdbBefore = env.log.tmdb;
   s.startScan_(false); runToIdle(s, env);
-  const bb = JSON.parse(env.kv[s.bucketKey('gd_tmdbtv_1396')])['gd_tmdbtv_1396'];
+  const bb = JSON.parse(env.kv[s.bucketKey(s.storeKey_('series', 'tmdb:1396'))])[s.storeKey_('series', 'tmdb:1396')];
   assert.equal(bb.f.length, 3);
   assert.ok(env.kv['names:movie'].includes('interstellar'));
   assert.ok(env.log.tmdb - tmdbBefore <= 3, 'hanya judul baru yang dicari: ' + (env.log.tmdb - tmdbBefore));

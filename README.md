@@ -239,7 +239,8 @@ Judul yang tidak cocok ke mana pun tetap muncul dan bisa diputar dengan nama dar
 
 ## Catatan penting
 
-- **Tanpa IMDb ID.** Karena anime sering tidak ada di IMDb, addon memakai ID sendiri (`gd_tmdbtv_…`, `gd_anilist_…`, `gd_local_…`). Akibatnya addon subtitle yang mencari lewat IMDb tidak akan menemukan item ini. Subtitle tertanam di file (mkv) tetap jalan.
+- **Tanpa IMDb ID.** Karena anime sering tidak ada di IMDb, addon tidak memakai ID IMDb. Judul yang cocok di TMDB memakai ID `tmdb:<angka>` (dikenali Nuvio untuk Trakt watchlist); judul yang hanya cocok di AniList memakai `gd_anilist_…` dan yang belum cocok memakai `gd_local_…` (keduanya tidak bisa dimasukkan ke Trakt dari Nuvio). Untuk memasukkannya ke Trakt, isi kolom `override` di sheet Titles dengan `tmdb:tv:<id>` atau `tmdb:movie:<id>`. Addon subtitle yang mencari lewat IMDb tidak akan menemukan item ini. Subtitle tertanam di file (mkv) tetap jalan.
+- **Setelah memperbarui ke versi ini**, deploy `worker.js` dan `Code.gs`, lalu jalankan "Kirim ke Cloudflare" supaya data KV memakai ID dan kunci penyimpanan baru. Progres tonton di Nuvio untuk ID lama (`gd_tmdb…`) tidak ikut pindah.
 - **Anime per musim.** AniList menganggap tiap musim sebagai entri terpisah. Semua musim satu judul digabung ke satu entri (biasanya musim 1). Untuk memisahkan, beri nama folder/judul berbeda atau pakai override per judul.
 - **Kuota unduhan Google.** Drive membatasi unduhan per file per hari. File besar yang diputar berulang bisa kena `downloadQuotaExceeded`. Worker meneruskan pesan error itu. Shared Drive yang melarang viewer mengunduh juga bisa memblokir pemutaran.
 - **Refresh token** bisa tidak berlaku jika Anda mengganti password Google, mencabut akses di akun Google, atau token tidak dipakai ±6 bulan. Ulangi langkah 1.5, lalu ganti secret `REFRESH_TOKEN`.
