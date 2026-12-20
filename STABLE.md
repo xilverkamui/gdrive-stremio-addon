@@ -6,7 +6,7 @@ Versi stabil saat ini sudah dipasang dan dites di Nuvio (HP dan Android TV): tam
 |---|---|
 | Nama | v3.2.0-stable |
 | Tanggal | 20 Desember 2026 |
-| Tag GitHub | `v3.2.0-stable` (dibuat manual di GitHub) |
+| Release GitHub | `v3.2.0-stable` (dibuat otomatis oleh workflow "Release stabil"; lampiran `Code.gs` dan `worker.js` bisa diunduh langsung dari halaman Releases) |
 | Commit kode | `54e821d96aa84e275b11ba624e0a1218c8bb8086` (main setelah PR #28) |
 | `worker.js` | manifest versi 3.2.0 |
 | Termasuk | semua isi v3.1.2, ditambah ID `tmdb:<angka>` agar judul bisa masuk Trakt watchlist di Nuvio (PR #27) dan padanan TMDB untuk anime AniList lewat kolom `tmdb_id` (PR #28) |
@@ -14,9 +14,9 @@ Versi stabil saat ini sudah dipasang dan dites di Nuvio (HP dan Android TV): tam
 
 ## Kembali ke versi ini
 
-1. Buka `https://github.com/xilverkamui/gdrive-stremio-addon/tree/54e821d96aa84e275b11ba624e0a1218c8bb8086` (atau tag `v3.2.0-stable` jika sudah dibuat).
-2. Salin `apps-script/Code.gs` ke Apps Script, lalu simpan.
-3. Salin `worker.js` ke Worker `gd-index`, lalu Deploy.
+1. Buka halaman Releases di GitHub dan pilih `v3.2.0-stable` (atau commit `54e821d96aa84e275b11ba624e0a1218c8bb8086`).
+2. Salin isi `Code.gs` (lampiran release) ke Apps Script, lalu simpan.
+3. Salin isi `worker.js` (lampiran release) ke Worker `gd-index`, lalu Deploy.
 4. Jika sebelumnya memakai versi lama (v3.1.2 atau lebih lama): jalankan **Kirim ke Cloudflare** supaya data KV memakai ID dan kunci penyimpanan baru, lalu buka `/purge` dan muat ulang Nuvio. Jika Nuvio masih kosong, hapus dan pasang ulang addon.
 
 Data di Google Sheet tidak berubah oleh pergantian kode. Kolom `tmdb_id` di sheet Titles aman dibiarkan; versi lama tidak membacanya.
@@ -38,5 +38,10 @@ Kembali ke v3.1.2 atau yang lebih lama: pakai kode dari commit di tabel, lalu ja
 
 ## Aturan pakai
 
-- Setelah versi baru dites dan berjalan baik, perbarui file ini (nama, tanggal, commit, tag).
-- Sebelum mengubah sesuatu yang besar, catat commit di atas dan buat tag di GitHub (Releases → Draft a new release), supaya mudah kembali bila ada yang rusak.
+Menandai versi baru sebagai stabil (setelah dites di perangkat):
+
+1. Buat PR yang memperbarui tabel pertama di atas: **Nama**, **Commit kode** (hash lengkap 40 karakter dari commit yang dites), dan **Termasuk**. Pindahkan versi lama ke "Versi stabil sebelumnya".
+2. Merge PR itu ke `main`. Workflow **Release stabil** otomatis membuat tag, release dengan label Latest, dan melampirkan `Code.gs` dan `worker.js` dari commit tersebut.
+3. Jika release tidak muncul, buka tab Actions → "Release stabil" untuk melihat penyebabnya. Workflow bisa dijalankan ulang dengan **Run workflow**; release yang sudah ada tidak dibuat dua kali.
+
+Sebelum mengubah sesuatu yang besar, catat commit stabil di tabel ini supaya mudah kembali bila ada yang rusak.
