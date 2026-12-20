@@ -1,0 +1,52 @@
+# Membuat GitHub Release (tag + label Latest + lampiran Code.gs dan worker.js) otomatis
+# saat STABLE.md berubah di main. Nama versi dan commit kode dibaca dari tabel pertama STABLE.md.
+# Jika release dengan nama itu sudah ada, tidak melakukan apa-apa.
+name: Release stabil
+
+on:
+  push:
+    branches: [main]
+    paths: [STABLE.md]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Baca STABLE.md
+        id: v
+        run: |
+          field() { grep -m1 "^| $1 |" STABLE.md | awk -F'|' '{gsub(/^ +| +$/, "", $3); print $3}'; }
+          name=$(field "Nama")
+          sha=$(grep -m1 '^| Commit kode |' STABLE.md | grep -oE '[0-9a-f]{40}' | head -1)
+          notes=$(field "Termasuk")
+          [[ "$name" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-stable$ ]] || { echo "Nama versi tidak valid: '$name'"; exit 1; }
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Commit kode tidak ditemukan di STABLE.md"; exit 1; }
+          git merge-base --is-ancestor "$sha" HEAD || { echo "Commit $sha bukan bagian dari main"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          { echo "notes<<EOF_NOTES"; echo "$notes"; echo; echo "Panduan kembali ke versi ini ada di STABLE.md."; echo "EOF_NOTES"; } >> "$GITHUB_OUTPUT"
+
+      - name: Buat release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.v.outputs.name }}
+          SHA: ${{ steps.v.outputs.sha }}
+          NOTES: ${{ steps.v.outputs.notes }}
+        run: |
+          if gh release view "$NAME" >/dev/null 2>&1; then
+            echo "Release $NAME sudah ada, dilewati."
+            exit 0
+          fi
+          mkdir assets
+          git show "$SHA:apps-script/Code.gs" > assets/Code.gs
+          git show "$SHA:worker.js" > assets/worker.js
+          gh release create "$NAME" assets/Code.gs assets/worker.js \
+            --target "$SHA" --title "$NAME" --notes "$NOTES" --latest
