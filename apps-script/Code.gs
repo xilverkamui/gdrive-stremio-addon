@@ -1559,14 +1559,19 @@ function applyOverrides() {
 // ---------------------------------------------------------------------
 // 7. Tahap PUBLISH — susun bucket/katalog lalu kirim ke KV
 // ---------------------------------------------------------------------
+// ID judul yang dikirim ke Nuvio. Judul yang cocok di TMDB memakai 'tmdb:<angka>' karena itu salah satu format
+// yang dikenali Nuvio untuk Trakt (tt…, tmdb:, trakt:, atau angka). Film dan serial TMDB bisa memakai angka yang sama,
+// jadi penyimpanan di KV dibedakan per jenis lewat storeKey_().
 function idOf_(t) {
   var src = t[T.src], ext = String(t[T.ext_id] || '');
   if (t[T.status] === 'ok' && ext) {
-    if (src === 'tmdb') { var m = ext.match(/^(tv|movie):(\d+)$/); if (m) return 'gd_tmdb' + m[1] + '_' + m[2]; }
+    if (src === 'tmdb') { var m = ext.match(/^(tv|movie):(\d+)$/); if (m) return 'tmdb:' + m[2]; }
     if (src === 'anilist') { var a = ext.match(/^anilist:(\d+)$/); if (a) return 'gd_anilist_' + a[1]; }
   }
   return 'gd_local_' + md5hex_(String(t[T.key])).slice(0, 10);
 }
+// Kunci penyimpanan satu judul di KV: jenis + ID. HARUS identik dengan storeKey di worker.js.
+function storeKey_(type, id) { return (type === 'movie' ? 'movie' : 'series') + '|' + id; }
 function cleanText_(s) { return String(s === undefined || s === null ? '' : s).replace(/[\t\r\n]+/g, ' ').trim(); }
 
 // Katalog di Nuvio ↔ kunci KV (cat:<list>:<halaman>, names:<list>). Harus sama dengan CATALOGS di worker.js.
@@ -1590,16 +1595,17 @@ function buildEntries_() {
   var animeKeys = {};
   readAll_(sheet_('AnimeKeys', ['key'], true), 1).forEach(function (r) { animeKeys[r[0]] = 1; });
   titles.forEach(function (t) {
-    var id = idOf_(t); idByKey[t[T.key]] = id;
-    var it = items[id];
     var type = t[T.kind] === 'movie' ? 'movie' : 'series';
+    var pubId = idOf_(t);
+    var id = storeKey_(type, pubId); idByKey[t[T.key]] = id; // di bawah, 'id' = kunci penyimpanan; ID publik ada di it.id
+    var it = items[id];
     var anime = (t[T.status] === 'ok' && t[T.src] === 'anilist') || !!animeKeys[t[T.key]];
     if (it && anime) it.anime = true;
     if (!it) {
       var ok = t[T.status] === 'ok';
       var y = ok ? t[T.year] : t[T.guess_year];
       it = items[id] = {
-        id: id, type: type, name: ok && t[T.name] ? String(t[T.name]) : String(t[T.guess_title]),
+        id: pubId, type: type, name: ok && t[T.name] ? String(t[T.name]) : String(t[T.guess_title]),
         year: y ? Number(y) : null, poster: ok ? String(t[T.poster] || '') : '', bg: ok ? String(t[T.backdrop] || '') : '',
         overview: ok ? String(t[T.overview] || '') : '', added: '', f: [], anime: anime, lang: ok ? String(t[T.lang] || '') : ''
       };

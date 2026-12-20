@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import worker from '../worker.js';
 import { setup, runToIdle } from './fixture.mjs';
+import { bucketKey as sc_bucketKey } from './load.mjs';
 
 const { env: sc, s } = setup();
 s.startScan_(false); runToIdle(s, sc);
@@ -37,8 +38,8 @@ assert.equal((await worker.fetch(new Request('https://x.dev/'), env)).status, 20
 }
 const man = await j('/manifest.json');
 assert.deepEqual(man.catalogs.map((c) => c.id), ['gd-movies', 'gd-series', 'gd-kdrama', 'gd-cdrama', 'gd-anime', 'gd-donghua', 'gd-anime-movies']);
-assert.deepEqual(man.idPrefixes, ['gd_']);
-assert.ok(man.resources.some((r) => r.name === 'stream' && r.idPrefixes[0] === 'gd_'));
+assert.deepEqual(man.idPrefixes, ['gd_', 'tmdb:']);
+assert.ok(man.resources.some((r) => r.name === 'stream' && r.idPrefixes.includes('gd_') && r.idPrefixes.includes('tmdb:')));
 assert.equal(man.name, 'Drive Pribadi');
 const man2 = await (await worker.fetch(new Request(B + '/manifest.json'), { ...env, ADDON_NAME: 'Koleksi Eri' })).json();
 assert.equal(man2.name, 'Koleksi Eri', 'ADDON_NAME mengganti nama addon');
@@ -61,7 +62,7 @@ assert.equal((await j('/catalog/series/gd-anime/search=frieren.json')).metas.len
 assert.equal((await j('/catalog/series/gd-series/search=frieren.json')).metas.length, 0);
 assert.deepEqual((await j('/catalog/movie/gd-anime-movies.json')).metas, []);
 assert.deepEqual((await j('/catalog/movie/tidak-ada.json')).metas, []);
-assert.equal((await j('/catalog/movie/gd-movies/search=incep.json')).metas[0].id, 'gd_tmdbmovie_27205');
+assert.equal((await j('/catalog/movie/gd-movies/search=incep.json')).metas[0].id, 'tmdb:27205');
 assert.equal((await j('/catalog/series/gd-anime/search=frieren.json')).metas[0].id, 'gd_anilist_154587');
 assert.equal((await j('/catalog/series/gd-series/search=Breaking%20Bad.json')).metas[0].name, 'Breaking Bad');
 assert.equal((await j('/catalog/series/gd-series/search=zzzz.json')).metas.length, 0);
@@ -69,11 +70,11 @@ assert.equal((await j('/catalog/series/gd-series/search=bad&skip=0.json')).metas
 assert.equal((await j('/catalog/tv/gd-series.json')).metas.length, 0);
 
 // ---- meta ----
-const mm = (await j('/meta/series/gd_tmdbtv_1396.json')).meta;
+const mm = (await j('/meta/series/tmdb:1396.json')).meta;
 assert.equal(mm.name, 'Breaking Bad');
-assert.deepEqual(mm.videos.map((v) => [v.id, v.season, v.episode]), [['gd_tmdbtv_1396:1:1', 1, 1], ['gd_tmdbtv_1396:1:2', 1, 2]]);
+assert.deepEqual(mm.videos.map((v) => [v.id, v.season, v.episode]), [['tmdb:1396:1:1', 1, 1], ['tmdb:1396:1:2', 1, 2]]);
 assert.ok(mm.videos[0].released < mm.videos[1].released);
-const mi = (await j('/meta/movie/gd_tmdbmovie_27205.json')).meta;
+const mi = (await j('/meta/movie/tmdb:27205.json')).meta;
 assert.equal(mi.description, 'Dream heist.');
 assert.equal(mi.videos, undefined);
 assert.equal((await j('/meta/movie/gd_tidak_ada.json')).meta, null);
@@ -106,10 +107,10 @@ globalThis.fetch = async (url, init = {}) => {
 const withMode = async (mode, path) => (await (await worker.fetch(new Request(B + path), { ...env, STREAM_MODE: mode })).json()).streams;
 // OAuth gagal → hanya jalur Worker (juga pada mode direct, supaya tetap bisa diputar)
 oauthFail = true;
-const fb = await withMode('direct', '/stream/movie/gd_tmdbmovie_27205.json');
+const fb = await withMode('direct', '/stream/movie/tmdb:27205.json');
 assert.deepEqual(fb.map((x) => x.name), ['Drive\nVia Worker']);
 oauthFail = false;
-let sm = (await j('/stream/movie/gd_tmdbmovie_27205.json')).streams;
+let sm = (await j('/stream/movie/tmdb:27205.json')).streams;
 assert.equal(sm.length, 2, 'bawaan: Langsung + Via Worker');
 const direct = sm[0], viaW = sm[1];
 assert.ok(direct.url.startsWith('https://www.googleapis.com/drive/v3/files/') && direct.url.includes('alt=media'));
@@ -120,15 +121,15 @@ assert.ok(viaW.url.startsWith(B + '/file/'));
 assert.ok(viaW.url.endsWith(encodeURIComponent('Inception (2010) 1080p.mkv')));
 assert.ok(viaW.title.startsWith('Via Worker • Film'));
 assert.ok(!JSON.stringify(viaW).includes('tok1'), 'jalur Worker tidak membocorkan token');
-const ss = (await j('/stream/series/gd_tmdbtv_1396%3A1%3A2.json')).streams;
+const ss = (await j('/stream/series/tmdb:1396%3A1%3A2.json')).streams;
 assert.equal(ss.length, 2);
-assert.deepEqual((await j('/stream/series/gd_tmdbtv_1396%3A1%3A9.json')).streams, []);
-assert.deepEqual((await j('/stream/series/gd_tmdbtv_1396.json')).streams, []);
+assert.deepEqual((await j('/stream/series/tmdb:1396%3A1%3A9.json')).streams, []);
+assert.deepEqual((await j('/stream/series/tmdb:1396.json')).streams, []);
 const fr = (await j('/stream/series/gd_anilist_154587:1:6.json')).streams;
 assert.equal(fr.length, 2);
 // STREAM_MODE
-assert.deepEqual((await withMode('worker', '/stream/movie/gd_tmdbmovie_27205.json')).map((x) => x.name), ['Drive\nVia Worker']);
-assert.deepEqual((await withMode('direct', '/stream/movie/gd_tmdbmovie_27205.json')).map((x) => x.name), ['Drive\nLangsung']);
+assert.deepEqual((await withMode('worker', '/stream/movie/tmdb:27205.json')).map((x) => x.name), ['Drive\nVia Worker']);
+assert.deepEqual((await withMode('direct', '/stream/movie/tmdb:27205.json')).map((x) => x.name), ['Drive\nLangsung']);
 
 // ---- proxy video ----
 const fileUrl = viaW.url.slice(B.length);
@@ -162,4 +163,17 @@ assert.deepEqual(await e1.json(), { metas: [] });
 const e2 = await worker.fetch(new Request('https://x.dev/s/catalog/movie/gd-movies/search=a.json'), empty);
 assert.deepEqual(await e2.json(), { metas: [] });
 assert.deepEqual(await (await worker.fetch(new Request('https://x.dev/s/status'), empty)).json().then((x) => Object.keys(x)), ['info']);
+// Film dan serial TMDB berangka sama ('tmdb:555') tidak boleh saling menimpa
+{
+  const kv2 = {};
+  const sm = 'movie|tmdb:555', ss = 'series|tmdb:555';
+  const put = (k, o) => { const b = kv2[bucketKeyOf(k)] ? JSON.parse(kv2[bucketKeyOf(k)]) : {}; b[k] = o; kv2[bucketKeyOf(k)] = JSON.stringify(b); };
+  const bucketKeyOf = (k) => sc_bucketKey(k);
+  put(sm, { t: 'movie', n: 'Film 555', y: 2020, p: '', b: '', o: '', f: [['fM', 'D', 'a.mkv', 1, null, null]] });
+  put(ss, { t: 'series', n: 'Serial 555', y: 2021, p: '', b: '', o: '', f: [['fS', 'D', 'b.mkv', 1, 1, 1]] });
+  const env2 = { SECRET: 's', INDEX: { async get(key, opts) { const v = kv2[key]; if (v === undefined) return null; return (typeof opts === 'string' ? opts : opts?.type) === 'json' ? JSON.parse(v) : v; } } };
+  const g = async (path) => (await worker.fetch(new Request('https://x.dev/s' + path), env2)).json();
+  assert.equal((await g('/meta/movie/tmdb%3A555.json')).meta.name, 'Film 555');
+  assert.equal((await g('/meta/series/tmdb%3A555.json')).meta.name, 'Serial 555');
+}
 console.log('WORKER (integrasi scanner → worker): semua tes lulus');
