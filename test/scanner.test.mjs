@@ -22,7 +22,10 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.equal(by['Sousou no Frieren'][col.src], 'anilist');
   assert.equal(by['Obscure Indie Film'][col.status], 'unmatched');
   assert.equal(by['Weird Local Show'][col.status], 'unmatched');
-  assert.ok(!queries.some((q) => q.includes('Frieren')), 'anime tidak dicari ke TMDB lebih dulu');
+  // anime tidak dicari ke TMDB dengan tebakan dari folder; TMDB baru dicari setelah AniList cocok, memakai judul dari AniList
+  assert.deepEqual(queries.filter((q) => q.includes('Frieren') || q.includes('フリーレン')),
+    ["/search/tv Frieren: Beyond Journey's End", '/search/tv Sousou no Frieren', '/search/tv 葬送のフリーレン']);
+  assert.equal(by['Sousou no Frieren'][col.tmdb], 'none', 'tidak ada padanan TMDB → none');
   assert.equal(env.sheetApp.sheets.Skipped.data.slice(1).filter((r) => r && r[0]).length, 1);
 
   // bucket + katalog + pencarian
@@ -42,7 +45,7 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.ok(Object.keys(env.kv).every((k) => /^(b:[0-9a-f]{3}|cat:(movie|series|kdrama|cdrama|anime|donghua|animemovie):\d+|names:(movie|series|kdrama|cdrama|anime|donghua|animemovie)|status)$/.test(k)), 'hanya kunci yang dikenal worker: ' + Object.keys(env.kv).join(','));
   // sheet Titles: bahasa asli dari TMDB/AniList
   const tdata = env.sheetApp.sheets.Titles.data;
-  assert.equal(tdata[0].at(-1), 'lang');
+  assert.equal(tdata[0].at(-1), 'tmdb_id');
   const L = tdata[0].indexOf('lang');
   assert.equal(tdata.find((r) => r[0] === 'movie|inception|2010')[L], 'en');
   assert.equal(tdata.find((r) => String(r[0]).startsWith('series|sousou no frieren'))[L], 'ja');
@@ -597,4 +600,40 @@ import { fakeDrives, setup, runToIdle, col, titlesRows, mockTmdb, mockAnilist, F
   assert.equal(env.activeTriggers('monthlyScan'), 0);
   console.log('menu & pengaturan kosong OK');
 }
+// ---------- Padanan TMDB untuk anime AniList (supaya bisa masuk Trakt lewat Nuvio) ----------
+{
+  const frierenTv = { id: 209867, name: "Frieren: Beyond Journey's End", first_air_date: '2023-09-29', poster_path: '/fr.jpg', overview: 'x', original_language: 'ja' };
+  const tmdbExtra = (path, params, resp) => (path === '/search/tv' && params.query === "Frieren: Beyond Journey's End") ? resp({ results: [frierenTv] }) : null;
+  const { env, s } = setup({}, { tmdbExtra });
+  s.startScan_(false); runToIdle(s, env);
+  const tdata = () => env.sheetApp.sheets.Titles.data;
+  const fr = () => tdata().find((r) => String(r[0]).startsWith('series|sousou no frieren'));
+  // A. cocok di AniList → padanan TMDB tersimpan; ID publik tmdb:, tetap di katalog Anime
+  assert.equal(fr()[col.src], 'anilist');
+  assert.equal(String(fr()[col.tmdb]), '209867');
+  const sk = s.storeKey_('series', 'tmdb:209867');
+  assert.equal(JSON.parse(env.kv[s.bucketKey(sk)])[sk].n, "Frieren: Beyond Journey's End");
+  assert.ok(JSON.parse(env.kv['cat:anime:0']).some((m) => m.id === 'tmdb:209867'), 'tetap di katalog Anime');
+  assert.ok(!JSON.parse(env.kv['cat:series:0']).some((m) => m.id === 'tmdb:209867'), 'tidak pindah ke Series');
+  // B. hasil scan lama (kolom tmdb_id kosong) → diisi oleh tahap lookup tanpa mencari ulang AniList
+  const anilistBefore = env.log.anilist;
+  fr()[col.tmdb] = '';
+  s.menuResumeLookup(); runToIdle(s, env);
+  assert.equal(String(fr()[col.tmdb]), '209867');
+  assert.equal(env.log.anilist, anilistBefore, 'AniList tidak dicari ulang');
+  // C. isi manual di kolom tmdb_id dipakai apa adanya dan tidak ditimpa
+  fr()[col.tmdb] = '555';
+  s.menuResumeLookup(); // tidak ada yang menunggu → tidak berubah
+  s.menuPublish(); runToIdle(s, env);
+  assert.equal(String(fr()[col.tmdb]), '555');
+  const sk2 = s.storeKey_('series', 'tmdb:555');
+  assert.ok(env.kv[s.bucketKey(sk2)].includes(sk2), 'ID manual dipublikasikan');
+  // D. film: tahun harus cocok (±1); serial: tahun tidak dipakai (AniList per musim, TMDB per serial)
+  const q = setup({}, { tmdbExtra: (path, params, resp) => path === '/search/movie' && params.query === 'Film X' ? resp({ results: [{ id: 7, title: 'Film X', release_date: '2020-01-01' }] }) : (path === '/search/tv' && params.query === 'Serial Y' ? resp({ results: [{ id: 8, name: 'Serial Y', first_air_date: '2015-01-01' }] }) : null) });
+  assert.equal(q.s.tmdbForAnime_('movie', ['Film X'], 2010).id, '', 'tahun film beda jauh → ditolak');
+  assert.equal(q.s.tmdbForAnime_('movie', ['Film X'], 2020).id, '7');
+  assert.equal(q.s.tmdbForAnime_('series', ['Serial Y'], 2023).id, '8', 'musim lanjutan tetap cocok ke serialnya');
+  console.log('padanan TMDB untuk anime OK');
+}
+
 console.log('SCANNER: semua tes lulus');
