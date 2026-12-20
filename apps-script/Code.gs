@@ -21,7 +21,7 @@ var HEAVY_MIN_LEFT_MS = 60 * 1000; // fase berat hanya mulai jika sisa waktu ≥
 var CONT_HANDLER = 'continueScan';
 var MONTHLY_HANDLER = 'monthlyScan';
 var VIDEO_EXT = /\.(mkv|mp4|m4v|avi|mov|wmv|ts|webm|mpg|mpeg)$/i;
-var TITLE_COLS = ['key', 'kind', 'guess_title', 'guess_year', 'src', 'ext_id', 'name', 'year', 'poster', 'backdrop', 'overview', 'status', 'override', 'applied_override', 'checked_at', 'files', 'added', 'lang'];
+var TITLE_COLS = ['key', 'kind', 'guess_title', 'guess_year', 'src', 'ext_id', 'name', 'year', 'poster', 'backdrop', 'overview', 'status', 'override', 'applied_override', 'checked_at', 'files', 'added', 'lang', 'tmdb_id'];
 var FILE_COLS = ['fileId', 'drive', 'name', 'size', 'modified', 'key', 'season', 'episode', 'episode_end', 'drive_name', 'path'];
 var RAW_COLS = ['id', 'name', 'mime', 'size', 'modified', 'parent', 'drive'];
 var T = {}; TITLE_COLS.forEach(function (c, i) { T[c] = i; });
@@ -932,7 +932,8 @@ function menuResumeLookup() {
   var st = getState_();
   if (st.stage && st.stage !== 'idle') { alert_('Scan masih berjalan (tahap: ' + st.stage + '). Tidak perlu dilanjutkan manual.'); return; }
   var rows = readAll_(sheet_('Titles', TITLE_COLS), TITLE_COLS.length);
-  var left = rows.filter(function (r) { return r[T.status] === 'pending'; }).length;
+  var waitTmdbId = rows.filter(function (r) { return r[T.status] === 'ok' && r[T.src] === 'anilist' && String(r[T.tmdb_id] || '') === ''; }).length;
+  var left = rows.filter(function (r) { return r[T.status] === 'pending'; }).length + waitTmdbId;
   if (!left) { alert_('Tidak ada judul yang menunggu pencocokan.'); return; }
   st.stage = 'lookup'; st.failRuns = 0; st.pending = left;
   setState_(st);
@@ -1194,7 +1195,7 @@ function stageGroup_(st, ctx) {
     var o = old[key];
     var row = new Array(TITLE_COLS.length).fill('');
     row[T.key] = key; row[T.kind] = g.kind; row[T.guess_title] = gt; row[T.guess_year] = gy ? Number(gy) : '';
-    if (o) { for (var c = T.src; c <= T.checked_at; c++) row[c] = o[c]; row[T.lang] = o[T.lang] || ''; }
+    if (o) { for (var c = T.src; c <= T.checked_at; c++) row[c] = o[c]; row[T.lang] = o[T.lang] || ''; row[T.tmdb_id] = o[T.tmdb_id] || ''; }
     else { row[T.status] = 'pending'; }
     if (!row[T.status]) row[T.status] = 'pending';
     row[T.files] = g.files; row[T.added] = g.added;
@@ -1282,7 +1283,8 @@ function anilistHit_(m) {
     poster: (m.coverImage && (m.coverImage.extraLarge || m.coverImage.large)) || '',
     backdrop: m.bannerImage || '',
     overview: cut_(m.description, 300),
-    lang: ({ JP: 'ja', CN: 'zh', KR: 'ko', TW: 'zh' })[m.countryOfOrigin] || ''
+    lang: ({ JP: 'ja', CN: 'zh', KR: 'ko', TW: 'zh' })[m.countryOfOrigin] || '',
+    alt: [t.english, t.romaji, t.native].filter(Boolean) // dipakai mencari padanan TMDB; tidak disimpan di sheet
   };
 }
 var ANILIST_FIELDS = 'id title{romaji english native} format countryOfOrigin seasonYear startDate{year} coverImage{extraLarge large} bannerImage description(asHtml:false)';
@@ -1321,6 +1323,29 @@ function anilistSearch_(guess, year) {
   });
   return { status: 200, hit: best ? anilistHit_(best) : null };
 }
+// Padanan TMDB untuk judul yang cocok di AniList. Nuvio hanya bisa memasukkan item ke Trakt jika ID-nya tt…/tmdb:…,
+// jadi anime yang hanya punya ID AniList perlu ID TMDB. Judul dari AniList (English, romaji, native) jauh lebih bersih
+// daripada tebakan dari nama folder. Film: tahun harus cocok (±1). Serial: tahun tidak dipakai karena AniList mencatat per musim,
+// sedangkan TMDB per serial. Hasil: {status, id}; id kosong = tidak ketemu. status 0/429 = coba lagi nanti.
+function tmdbForAnime_(kind, alts, year) {
+  var isMovie = kind === 'movie';
+  var seen = {}, titles = [];
+  (alts || []).forEach(function (t) { var k = normTitle(t); if (t && k && !seen[k]) { seen[k] = 1; titles.push(t); } });
+  for (var i = 0; i < titles.length && i < 3; i++) {
+    if (fetchRoom_() < 1) return { status: 0, id: '' };
+    bumpFetch_(1);
+    var rr = tmdbGet_(isMovie ? '/search/movie' : '/search/tv', { query: titles[i] });
+    var code = rr.getResponseCode();
+    if (code === 429) return { status: 429, id: '' };
+    if (code !== 200) return { status: code, id: '' };
+    var hit = tmdbPick_(JSON.parse(rr.getContentText()).results, titles[i], year, isMovie ? 'movie' : 'tv');
+    if (!hit) continue;
+    var hy = Number(hit.year) || null;
+    if (isMovie && year && hy && Math.abs(hy - year) > 1) continue;
+    return { status: 200, id: hit.ext_id.split(':')[1] };
+  }
+  return { status: 200, id: '' };
+}
 function anilistById_(id) {
   var r = anilistCall_('query($i:Int){Media(id:$i,type:ANIME){' + ANILIST_FIELDS + '}}', { i: Number(id) });
   if (r.status !== 200) return { status: r.status };
@@ -1341,6 +1366,7 @@ var TMDB_MISS_YEAR = 'tmdb-miss-year';
 var TMDB_MISS_ALL = 'tmdb-miss';
 function stageLookup_(st, ctx) {
   var sh = sheet_('Titles', TITLE_COLS);
+  sh.getRange(1, 1, 1, TITLE_COLS.length).setValues([TITLE_COLS]); // sheet lama: tambah header tmdb_id
   var rows = readAll_(sh, TITLE_COLS.length);
   var animeKeys = {};
   readAll_(sheet_('AnimeKeys', ['key'], true), 1).forEach(function (r) { animeKeys[r[0]] = 1; });
@@ -1352,6 +1378,8 @@ function stageLookup_(st, ctx) {
 
   function apply(i, hit, ov) { // ov 'none' → status 'local': sengaja tanpa metadata, beda dari 'unmatched' (belum ketemu)
     var r = rows[i];
+    // tmdb_id (padanan TMDB untuk anime AniList) hanya dipertahankan jika judulnya tetap sama AniList-nya
+    if (!(hit && hit.src === 'anilist' && r[T.ext_id] === hit.ext_id)) r[T.tmdb_id] = '';
     if (hit) {
       r[T.src] = hit.src; r[T.ext_id] = hit.ext_id; r[T.name] = hit.name; r[T.year] = hit.year;
       r[T.poster] = hit.poster; r[T.backdrop] = hit.backdrop; r[T.overview] = hit.overview; r[T.status] = 'ok'; r[T.lang] = hit.lang || '';
@@ -1363,6 +1391,13 @@ function stageLookup_(st, ctx) {
     mark(i);
   }
   function mark(i) { dirty = true; dirtyRows[i] = 1; }
+  // Cari padanan TMDB untuk baris AniList. 429/kuota → biarkan kosong (diulang nanti); error lain → 'none' supaya tidak menahan publish.
+  function fillTmdbId(i, alts, year) {
+    var tr = tmdbForAnime_(rows[i][T.kind], alts, Number(year) || null);
+    if (tr.status === 429) { stopReason = 'TMDB 429'; return; }
+    if (tr.status === 0) { stopReason = 'kuota'; return; }
+    rows[i][T.tmdb_id] = tr.id || 'none'; mark(i);
+  }
   // Tulis hanya baris yang berubah (dikelompokkan per blok berurutan). Dulu seluruh sheet (±16 ribu baris)
   // dihapus lalu ditulis ulang setiap 10 judul, dan itu menghabiskan jatah waktu trigger harian.
   function save() {
@@ -1502,7 +1537,7 @@ function stageLookup_(st, ctx) {
     Utilities.sleep(sleepMs);
     if (res.status === 429) { stopReason = 'AniList 429 (tunggu 1 menit)'; anilistBlocked = true; break; }
     if (res.status !== 200) { st.errors = (st.errors || 0) + 1; continue; }
-    if (res.hit) { apply(idx, res.hit); }
+    if (res.hit) { apply(idx, res.hit); fillTmdbId(idx, [res.hit.name].concat(res.hit.alt || []), res.hit.year); }
     else if (animeKeys[row[T.key]]) {
       // petunjuk anime tapi AniList tidak menemukan → coba TMDB satu per satu
       if (fetchRoom_() < 1) { stopReason = 'kuota'; break; }
@@ -1521,8 +1556,21 @@ function stageLookup_(st, ctx) {
   }
   save();
 
+  // (c) anime AniList yang belum punya padanan TMDB (hasil scan lama, atau yang tertunda karena kuota/429)
+  var needTmdb = [];
+  rows.forEach(function (r, i) { if (r[T.status] === 'ok' && r[T.src] === 'anilist' && String(r[T.tmdb_id] || '') === '') needTmdb.push(i); });
+  for (var n = 0; n < needTmdb.length && !stopReason; n++) {
+    if (timeLeft_(ctx) < 15000) { stopReason = 'waktu'; break; }
+    if (fetchRoom_() < 3) { stopReason = 'kuota'; break; }
+    var ri = needTmdb[n];
+    fillTmdbId(ri, [rows[ri][T.name], rows[ri][T.guess_title]], rows[ri][T.year]);
+    if ((n % 10) === 9) save();
+  }
+  save();
+
   // jika TMDB sudah miss total (tanpa AniList sempat dicoba karena berhenti), biarkan 'pending' agar dilanjutkan
-  var left = rows.filter(function (r) { return r[T.status] === 'pending'; }).length;
+  var waitTmdbId = rows.filter(function (r) { return r[T.status] === 'ok' && r[T.src] === 'anilist' && String(r[T.tmdb_id] || '') === ''; }).length;
+  var left = rows.filter(function (r) { return r[T.status] === 'pending'; }).length + waitTmdbId;
   var waitAni = rows.filter(function (r) { return r[T.status] === 'pending' && ((aniAll && String(r[T.checked_at]) === TMDB_MISS_ALL) || animeKeys[r[T.key]]); }).length;
   st.pending = left; st.pendingAniList = waitAni; st.lastStop = stopReason;
   var skip = skipPublish_();
@@ -1532,7 +1580,7 @@ function stageLookup_(st, ctx) {
     var unm = rows.filter(function (r) { return r[T.status] === 'unmatched'; }).length;
     notify_('Scan selesai', 'Scan selesai (SKIP_PUBLISH aktif).\nJudul: ' + rows.length + '\nBelum cocok: ' + unm + '\nHasil ada di sheet Titles dan Files, belum dikirim ke Cloudflare.');
   }
-  writeStatus_(left === 0 ? (skip ? 'SELESAI (SKIP_PUBLISH aktif): hasil ada di sheet Titles dan Files, belum dikirim ke Cloudflare.' : 'Pencocokan selesai. Mengirim ke Cloudflare…') : 'Pencocokan berjalan: sisa ' + left + ' judul (' + (left - waitAni) + ' antre TMDB, ' + waitAni + ' antre AniList)' + (stopReason ? ' (jeda: ' + stopReason + ')' : '') + '.');
+  writeStatus_(left === 0 ? (skip ? 'SELESAI (SKIP_PUBLISH aktif): hasil ada di sheet Titles dan Files, belum dikirim ke Cloudflare.' : 'Pencocokan selesai. Mengirim ke Cloudflare…') : 'Pencocokan berjalan: sisa ' + left + ' judul (' + (left - waitAni - waitTmdbId) + ' antre TMDB, ' + waitAni + ' antre AniList' + (waitTmdbId ? ', ' + waitTmdbId + ' antre padanan TMDB anime' : '') + ')' + (stopReason ? ' (jeda: ' + stopReason + ')' : '') + '.');
   if (anilistBlocked) Utilities.sleep(Math.min(60000, Math.max(0, timeLeft_(ctx) - 5000)));
 }
 
@@ -1566,6 +1614,8 @@ function idOf_(t) {
   var src = t[T.src], ext = String(t[T.ext_id] || '');
   if (t[T.status] === 'ok' && ext) {
     if (src === 'tmdb') { var m = ext.match(/^(tv|movie):(\d+)$/); if (m) return 'tmdb:' + m[2]; }
+    // anime AniList yang punya padanan TMDB (kolom tmdb_id, angka) memakai ID TMDB supaya bisa masuk Trakt lewat Nuvio
+    if (src === 'anilist' && /^\d+$/.test(String(t[T.tmdb_id] || ''))) return 'tmdb:' + t[T.tmdb_id];
     if (src === 'anilist') { var a = ext.match(/^anilist:(\d+)$/); if (a) return 'gd_anilist_' + a[1]; }
   }
   return 'gd_local_' + md5hex_(String(t[T.key])).slice(0, 10);

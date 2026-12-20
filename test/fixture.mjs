@@ -27,10 +27,11 @@ export function fakeDrives() {
   };
 }
 
-export function mockTmdb(queries) {
+export function mockTmdb(queries, extra) {
   const resp = (b) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(b) });
   return (path, params) => {
     queries.push(path + ' ' + (params.query || ''));
+    if (extra) { const r = extra(path, params, resp); if (r) return r; }
     if (path === '/search/movie') {
       if (params.query === 'Inception') return resp({ results: [{ id: 27205, title: 'Inception', release_date: '2010-07-16', poster_path: '/inc.jpg', backdrop_path: '/incb.jpg', overview: 'Dream heist.', original_language: 'en' }] });
       if (params.query === 'Parasite') return resp({ results: [{ id: 496243, title: 'Parasite', original_title: 'Gisaengchung', release_date: '2019-05-30', poster_path: '/par.jpg', overview: 'x' }] });
@@ -56,7 +57,7 @@ export function mockAnilist() {
 
 export function setup(extraProps = {}, opts = {}) {
   const queries = [];
-  const env = makeEnv({ files: fakeDrives(), tmdb: mockTmdb(queries), anilist: opts.anilist || mockAnilist() });
+  const env = makeEnv({ files: fakeDrives(), tmdb: mockTmdb(queries, opts.tmdbExtra), anilist: opts.anilist || mockAnilist() });
   env.setProps({ TMDB_KEY: 'k', DRIVES: 'Film=DF, Serial=DS', CF_ACCOUNT_ID: 'acc', CF_KV_NAMESPACE_ID: 'ns', CF_API_TOKEN: 'tok', ...extraProps });
   const s = loadScript(env.globals);
   return { env, s, queries };
@@ -69,5 +70,5 @@ export function runToIdle(s, env, max = 60) {
   throw new Error('tidak selesai: ' + JSON.stringify(s.getState_()));
 }
 export const titlesRows = (env) => env.sheetApp.sheets.Titles.data.slice(1).filter((r) => r && r[0]);
-export const col = { key: 0, kind: 1, guess: 2, src: 4, ext: 5, name: 6, status: 11, override: 12 };
+export const col = { key: 0, kind: 1, guess: 2, src: 4, ext: 5, name: 6, status: 11, override: 12, tmdb: 18 };
 
