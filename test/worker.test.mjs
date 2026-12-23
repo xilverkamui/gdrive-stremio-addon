@@ -101,6 +101,14 @@ globalThis.fetch = async (url, init = {}) => {
     if (init.headers.range) return new Response(body.slice(10, 20), { status: 206, headers: { 'content-range': 'bytes 10-19/100', 'content-length': '10', 'content-type': 'application/octet-stream' } });
     return new Response(body, { status: 200, headers: { 'content-length': '100', 'content-type': 'application/octet-stream' } });
   }
+  if (url.startsWith('https://v3-cinemeta.strem.io/meta/')) {
+    const map = { 'movie/tt1375666': 27205, 'series/tt0903747': 1396 };
+    const n = map[url.match(/meta\/(.*)\.json$/)[1]];
+    return new Response(JSON.stringify(n ? { meta: { moviedb_id: n } } : {}), { status: 200 });
+  }
+  if (url.startsWith('https://api.themoviedb.org/3/find/tt7777777'))
+    return new Response('{"movie_results":[{"id":27205}],"tv_results":[]}', { status: 200 });
+  if (url.startsWith('https://api.themoviedb.org/3/find/')) return new Response('', { status: 401 });
   throw new Error('fetch tak dikenal ' + url);
 };
 // ---- stream: dua jalur (langsung + via Worker) ----
@@ -127,6 +135,15 @@ assert.deepEqual((await j('/stream/series/tmdb:1396%3A1%3A9.json')).streams, [])
 assert.deepEqual((await j('/stream/series/tmdb:1396.json')).streams, []);
 const fr = (await j('/stream/series/gd_anilist_154587:1:6.json')).streams;
 assert.equal(fr.length, 2);
+// ID IMDb (yang dikirim Nuvio) diterjemahkan ke ID addon
+assert.ok(man.resources.find((r) => r.name === 'stream').idPrefixes.includes('tt'));
+assert.ok(!man.resources.find((r) => r.name === 'meta').idPrefixes.includes('tt'));
+assert.equal((await j('/stream/movie/tt1375666.json')).streams.length, 2);
+assert.equal((await j('/stream/series/tt0903747%3A1%3A2.json')).streams.length, 2);
+assert.deepEqual((await j('/stream/movie/tt0000000.json')).streams, []);
+const viaKey = async (id) => (await (await worker.fetch(new Request(B + `/stream/movie/${id}.json`), { ...env, TMDB_KEY: 'k' })).json()).streams;
+assert.equal((await viaKey('tt7777777')).length, 2, 'TMDB /find dipakai jika TMDB_KEY ada');
+assert.equal((await viaKey('tt1375666')).length, 2, 'TMDB gagal → Cinemeta');
 // STREAM_MODE
 assert.deepEqual((await withMode('worker', '/stream/movie/tmdb:27205.json')).map((x) => x.name), ['Drive\nVia Worker']);
 assert.deepEqual((await withMode('direct', '/stream/movie/tmdb:27205.json')).map((x) => x.name), ['Drive\nLangsung']);
