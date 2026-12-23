@@ -10,6 +10,7 @@
 //   Secret : CLIENT_ID      OAuth client ID (Google Cloud)
 //   Secret : CLIENT_SECRET  OAuth client secret
 //   Secret : REFRESH_TOKEN  refresh token akun Google Anda (scope drive.readonly)
+//   Secret : TMDB_KEY       opsional; untuk mengenali permintaan stream ber-ID IMDb (tanpa ini memakai Cinemeta)
 //   KV     : INDEX          binding ke KV namespace yang sama dengan yang diisi Apps Script
 //
 // Tata letak KV (ditulis scanner, dibaca di sini):
@@ -63,13 +64,15 @@ const CATALOGS = [
 ];
 const MANIFEST = {
   id: 'local.gdrive.pribadi',
-  version: '3.2.0',
+  version: '3.3.0',
   name: 'Drive Pribadi',
   description: 'Film, serial, dan anime dari Google Shared Drive pribadi.',
   resources: [
     'catalog',
     { name: 'meta', types: ['movie', 'series'], idPrefixes: ['gd_', 'tmdb:'] },
-    { name: 'stream', types: ['movie', 'series'], idPrefixes: ['gd_', 'tmdb:'] },
+    // 'tt' hanya untuk stream: Nuvio mengubah 'tmdb:<angka>' menjadi ID IMDb sebelum meminta stream.
+    // meta sengaja tidak menerima 'tt' supaya halaman detail judul lain tidak diambil alih addon ini.
+    { name: 'stream', types: ['movie', 'series'], idPrefixes: ['gd_', 'tmdb:', 'tt'] },
   ],
   types: ['movie', 'series'],
   idPrefixes: ['gd_', 'tmdb:'],
@@ -171,6 +174,29 @@ async function meta(env, type, id) {
   return { meta: m };
 }
 
+// ID IMDb (tt…) → ID addon (tmdb:<angka>). Memakai TMDB jika secret TMDB_KEY diisi (paling cocok, karena
+// Nuvio mengambil ID IMDb dari TMDB); tanpa itu, atau jika TMDB gagal, memakai Cinemeta (tanpa key).
+async function lookupJson(url, headers = {}) {
+  try {
+    const res = await fetch(url, { headers, cf: { cacheTtlByStatus: { '200-299': 86400, '300-599': 0 } } });
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+}
+async function tmdbIdFromImdb(env, type, imdb) {
+  const key = String(env.TMDB_KEY || '').trim();
+  if (key) {
+    const long = key.length > 40; // Read Access Token (v4) vs API key (v3)
+    const data = await lookupJson(
+      `https://api.themoviedb.org/3/find/${imdb}?external_source=imdb_id` + (long ? '' : '&api_key=' + encodeURIComponent(key)),
+      long ? { authorization: 'Bearer ' + key } : {});
+    const hit = data && (type === 'movie' ? data.movie_results : data.tv_results);
+    if (hit && hit[0]) return 'tmdb:' + hit[0].id;
+  }
+  const data = await lookupJson(`https://v3-cinemeta.strem.io/meta/${type === 'movie' ? 'movie' : 'series'}/${imdb}.json`);
+  const n = data && data.meta && data.meta.moviedb_id;
+  return n ? 'tmdb:' + n : null;
+}
+
 // Dua jalur putar per file (STREAM_MODE: both | direct | worker; bawaan both):
 //   direct = pemutar mengambil video langsung dari Google; Worker hanya memberi alamat + token di header
 //            (behaviorHints.proxyHeaders). Video tidak lewat Cloudflare. Token berlaku ±1 jam.
@@ -185,6 +211,10 @@ async function streams(env, type, rawId, origin) {
     const m = rawId.match(/^(.*):(\d+):(\d+)$/);
     if (!m) return { streams: [] };
     id = m[1]; season = Number(m[2]); episode = Number(m[3]);
+  }
+  if (/^tt\d+$/.test(id)) {
+    id = await tmdbIdFromImdb(env, type, id);
+    if (!id) return { streams: [] };
   }
   const it = await getItem(env, type, id);
   if (!it) return { streams: [] };
